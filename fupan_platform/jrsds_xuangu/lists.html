@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>股票列表</title>
+<style>
+  :root{
+    --bg:#141414; --panel:#1b1b1b; --panel2:#232323; --input:#0c0c0c;
+    --line:#2f2f2f; --line-row:#222222; --line2:#3a3a3a;
+    --text:#d0d0d0; --hi:#ffffff; --muted:#7a7a7a;
+    --up:#ff3b30; --down:#00b050; --brand:#c0392b; --maroon:#800000; --maroon-bg:#2a0000;
+    --blue:#4e8ff1; --accent:#e0b050; --link:#7fb3e8; --sel:#ff7043; --ok:#1aa55f; --chip-bg:#8b1a1a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font:12px/1.5 "Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  button,select,input{font:inherit;color:inherit}
+  button{background:none;border:none;cursor:pointer}
+  .spacer{flex:1}
+  .hint{color:var(--muted);font-size:11px}
+  .rlink{color:var(--link);cursor:pointer;font-size:11px}
+  .rlink:hover{color:var(--hi);text-decoration:underline}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .dim{color:var(--muted)}
+
+  main{flex:1;display:flex;min-height:0}
+  /* 左栏：列表清单 */
+  .left{flex:0 0 240px;width:240px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .lhead{height:28px;flex:0 0 auto;padding:0 10px;display:flex;align-items:center;color:var(--muted);font-size:11px;border-bottom:1px solid var(--line);letter-spacing:.5px}
+  .llist{flex:1;overflow-y:auto;padding:4px 0}
+  .litem{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;border-left:2px solid transparent}
+  .litem:hover{background:var(--panel2)}
+  .litem.on{background:var(--maroon-bg);border-left-color:var(--brand);color:var(--hi)}
+  .litem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .litem .ct{color:var(--muted);font-size:11px}
+  .lfoot{flex:0 0 auto;display:flex;gap:12px;padding:8px 10px;border-top:1px solid var(--line)}
+
+  /* 右栏：成员表 */
+  .right{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+  .rhead{height:28px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .rhead b{color:var(--hi);font-size:13px}
+  .tablewrap{flex:1;overflow:auto;min-height:0}
+  table{width:100%;min-width:max-content;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{padding:3px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line-row)}
+  th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:400;font-size:11px;border-bottom:1px solid var(--line2);z-index:1;cursor:pointer}
+  th.plain{cursor:default}
+  th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){text-align:left}
+  tbody tr:hover{background:var(--maroon-bg)}
+  td .del{color:var(--muted);cursor:pointer}
+  td .del:hover{color:var(--brand)}
+  select{height:22px;background:var(--input);border:1px solid var(--line2);color:var(--text);padding:0 4px}
+  .empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--muted);padding:40px 0}
+  .empty b{color:var(--hi);font-size:13px;font-weight:400}
+  .picker{position:absolute;z-index:200;display:none;background:var(--panel);border:1px solid var(--maroon);box-shadow:0 6px 18px rgba(0,0,0,.7);padding:6px;min-width:190px}
+  .picker.open{display:block}
+  .picker .ph{font-size:11px;color:var(--hi);margin-bottom:4px}
+</style>
+</head>
+<body>
+<main>
+  <aside class="left">
+    <div class="lhead">股票列表</div>
+    <div class="llist" id="listNames"></div>
+    <div class="lfoot">
+      <a class="rlink" id="btnNew">＋新建</a>
+      <a class="rlink" id="btnDel">删除</a>
+    </div>
+  </aside>
+
+  <section class="right">
+    <div class="rhead">
+      <b id="curName">—</b>
+      <span class="hint" id="curCount"></span>
+      <span class="hint" id="dtBar">截面<select id="dtSel"></select><span id="dtMsg"></span></span>
+      <span class="hint" id="distHint"></span>
+      <div class="spacer"></div>
+      <span class="hint">排序</span>
+      <select id="sortSel">
+        <option value="score">评分优先（同分按 MX）</option>
+        <option value="mx">MX 优先</option>
+        <option value="pct">涨幅优先</option>
+        <option value="at">加入时间</option>
+      </select>
+      <a class="rlink" id="btnImport">导入文件</a>
+      <a class="rlink" id="btnPaste">粘贴代码</a>
+      <a class="rlink" id="btnExport">导出CSV</a>
+      <a class="rlink" id="btnExportTxt">导出TXT</a>
+      <a class="rlink" id="btnReload">重读</a>
+    </div>
+    <div class="tablewrap" id="tablewrap"></div>
+  </section>
+</main>
+
+<script src="snapshot.js"></script>
+<script>
+(function(){
+  'use strict';
+
+  var API = '/api/lists';
+  var LS_CUR = 'jrsds_cur_list';
+
+  // 五项评分（与 stock_score.py / formulas/jrsds_five.formula.txt 一致）
+  var FIVE = [
+    ['bb_bull', '牛熊'],
+    ['gs_zone', 'G区'],
+    ['radar_bull', '雷达'],
+    ['trend_pos_ok', '位置'],
+    ['org_active', '活跃']
+  ];
+
+  var LISTS = [];
+  var CUR = '';
+  var SORT = 'score';
+  var ROWS = [];
+  var BY_CODE = Object.create(null);
+  var SNAP = window.SNAPSHOT || { rows: [] };
+
+  (SNAP.rows || []).forEach(function(r){ BY_CODE[r.code] = r; });
+
+  function esc(v){
+    return String(v == null ? '' : v).replace(/[&<>"]/g, function(c){
+      return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c];
+    });
+  }
+  function num(v){ return (typeof v === 'number' && isFinite(v)) ? v : null; }
+
+  function api(method, body){
+    var opt = { method: method };
+    if (body){ opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body); }
+    return fetch(API, opt).then(function(r){ return r.json(); });
+  }
+
+  function curList(){
+    for (var i = 0; i < LISTS.length; i++) if (LISTS[i].name === CUR) return LISTS[i];
+    return null;
+  }
+
+  // ---------- 评分 ----------
+  function scoreOne(it){
+    var s = BY_CODE[it.code] || null;
+    var v = (s && s.v) || {};
+    var hit = {}, score = 0, lack = [];
+    FIVE.forEach(function(f){
+      var ok = v[f[0]] === 1;
+      hit[f[0]] = ok;
+      if (ok) score++;
+      if (v[f[0]] === undefined) lack.push(f[1]);
+    });
+    return {
+      code: it.code,
+      name: it.name || (s ? s.name : ''),
+      at: it.at || 0,
+      score: score, hit: hit, lack: lack, missing: !s,
+      mx: num(v.org_mx), pjx: num(v.trend_pos),
+      close: num(v.close), pct: num(v.pct_chg)
+    };
+  }
+
+  function sorted(){
+    var rows = ROWS.slice();
+    if (SORT === 'mx') rows.sort(function(a,b){ return (b.mx === null ? -1e9 : b.mx) - (a.mx === null ? -1e9 : a.mx); });
+    else if (SORT === 'pct') rows.sort(function(a,b){ return (b.pct === null ? -1e9 : b.pct) - (a.pct === null ? -1e9 : a.pct); });
+    else if (SORT === 'at') rows.sort(function(a,b){ return b.at - a.at; });
+    else rows.sort(function(a,b){ return (b.score - a.score) || ((b.mx === null ? -1e9 : b.mx) - (a.mx === null ? -1e9 : a.mx)); });
+    return rows;
+  }
+
+  function persist(items, done){
+    var cur = curList();
+    if (!cur) return;
+    api('POST', { op: 'save', name: cur.name, items: items }).then(function(d){
+      if (!d.ok){ alert('保存失败：' + d.error); return; }
+      LISTS = d.lists || LISTS;
+      renderNames();
+      buildRows();
+      renderTable();
+      if (done) done();
+    });
+  }
+
+  // ---------- 渲染 ----------
+  function renderNames(){
+    var el = document.getElementById('listNames');
+    if (!LISTS.length){
+      el.innerHTML = '<div class="empty" style="padding:16px 10px">还没有列表<br>点下面「＋新建」</div>';
+      return;
+    }
+    el.innerHTML = LISTS.map(function(l){
+      return '<div class="litem' + (l.name === CUR ? ' on' : '') + '" data-name="' + esc(l.name) + '">' +
+        '<span class="nm">' + esc(l.name) + '</span><span class="ct">' + l.count + '</span></div>';
+    }).join('');
+  }
+
+  function buildRows(){
+    var cur = curList();
+    ROWS = cur ? cur.items.map(scoreOne) : [];
+  }
+
+  function distText(){
+    var d = {};
+    ROWS.forEach(function(r){ d[r.score] = (d[r.score] || 0) + 1; });
+    var ks = Object.keys(d).map(Number).sort(function(a,b){ return b - a; });
+    return ks.map(function(k){ return k + '分=' + d[k] + '只'; }).join('  ');
+  }
+
+  function renderTable(){
+    var wrap = document.getElementById('tablewrap');
+    var cur = curList();
+    document.getElementById('curName').textContent = cur ? cur.name : '—';
+    document.getElementById('curCount').textContent = cur ? ('共 ' + ROWS.length + ' 只') : '';
+    document.getElementById('distHint').textContent = ROWS.length ? distText() : '';
+
+    if (!cur){
+      wrap.innerHTML = '<div class="empty"><b>左侧还没有列表</b><span>新建一个列表，再从「策略选股」的结果表里加进来</span></div>';
+      return;
+    }
+    if (!ROWS.length){
+      wrap.innerHTML = '<div class="empty"><b>这个列表是空的</b><span>用「导入文件」「粘贴代码」，或到策略选股页点「＋列表」</span></div>';
+      return;
+    }
+
+    var rows = sorted();
+    var dstr = (SNAP.date || '').replace(/-/g, '');
+    var h = '<table><thead><tr>' +
+      '<th class="plain">#</th><th class="plain">代码</th><th class="plain">名称</th>' +
+      '<th data-sort="score">评分</th><th class="plain">牛熊</th><th class="plain">G区</th>' +
+      '<th class="plain">雷达</th><th class="plain">位置</th><th class="plain">活跃</th>' +
+      '<th data-sort="mx">MX</th><th class="plain">PJX</th><th class="plain">收盘</th>' +
+      '<th data-sort="pct">涨幅</th><th data-sort="at">加入时间</th><th class="plain">操作</th></tr></thead><tbody>';
+
+    rows.forEach(function(r, i){
+      var cls = r.pct === null ? '' : (r.pct >= 0 ? 'up' : 'down');
+      var note = '';
+      if (r.missing) note = ' <span class="dim">不在快照</span>';
+      else if (r.lack.length) note = ' <span class="dim">缺' + r.lack.join('/') + '</span>';
+      h += '<tr>' +
+        '<td class="dim">' + (i + 1) + '</td>' +
+        '<td><a class="rlink" data-k="' + esc(r.code) + '">' + esc(r.code) + '</a></td>' +
+        '<td>' + esc(r.name) + note + '</td>' +
+        '<td><b>' + r.score + '</b></td>' +
+        FIVE.map(function(f){ return '<td>' + (r.hit[f[0]] ? '✓' : '-') + '</td>'; }).join('') +
+        '<td>' + (r.mx === null ? '—' : r.mx.toFixed(2)) + '</td>' +
+        '<td>' + (r.pjx === null ? '—' : r.pjx.toFixed(3)) + '</td>' +
+        '<td>' + (r.close === null ? '—' : r.close.toFixed(2)) + '</td>' +
+        '<td class="' + cls + '">' + (r.pct === null ? '—' : r.pct.toFixed(2) + '%') + '</td>' +
+        '<td class="dim">' + (r.at ? new Date(r.at).toLocaleDateString('zh-CN') : '—') + '</td>' +
+        '<td><span class="del" data-del="' + esc(r.code) + '">移除</span></td>' +
+        '</tr>';
+    });
+    h += '</tbody></table>';
+    wrap.innerHTML = h;
+  }
+
+  // ---------- 增删 ----------
+  function addCodes(codes, label){
+    var cur = curList();
+    if (!cur){ alert('请先新建一个列表'); return; }
+    var have = Object.create(null);
+    cur.items.forEach(function(it){ have[it.code] = 1; });
+    var items = cur.items.slice(), added = 0;
+    codes.forEach(function(c){
+      if (!/^\d{6}$/.test(c) || have[c]) return;
+      have[c] = 1;
+      var s = BY_CODE[c];
+      items.push({ code: c, name: s ? s.name : '', at: Date.now() });
+      added++;
+    });
+    if (!added){ alert('没有新股票（' + codes.length + ' 只都已在列表里）'); return; }
+    persist(items, function(){ alert('已加入 ' + added + ' 只（' + label + '），共 ' + items.length + ' 只'); });
+  }
+
+  function removeCode(code){
+    var cur = curList();
+    if (!cur) return;
+    persist(cur.items.filter(function(it){ return it.code !== code; }));
+  }
+
+  // ---------- 导入 ----------
+  function parseSel(buf){
+    if (buf.byteLength < 2) return null;
+    var dv = new DataView(buf);
+    var n = dv.getUint16(0, true);
+    if (buf.byteLength !== 2 + n * 8) return null;
+    var out = [];
+    for (var i = 0; i < n; i++){
+      var off = 2 + i * 8, s = '';
+      for (var j = 0; j < 6; j++) s += String.fromCharCode(dv.getUint8(off + 2 + j));
+      if (/^\d{6}$/.test(s)) out.push(s);
+    }
+    return out;
+  }
+
+  function parseText(text){
+    var out = [], seen = Object.create(null), m;
+    var re = /(?:^|[^\d])(\d{6})(?![\d])/g;
+    while ((m = re.exec(text))){
+      if (!seen[m[1]]){ seen[m[1]] = 1; out.push(m[1]); }
+    }
+    return out;
+  }
+
+  // ---------- 导出 ----------
+  function exportCsv(){
+    if (!ROWS.length){ alert('当前列表是空的'); return; }
+    var head = ['代码','名称','评分','牛熊','G区','雷达多头','位置OK','活跃','MX','PJX','收盘','涨幅','备注'];
+    var lines = [head.join(',')];
+    sorted().forEach(function(r){
+      lines.push([
+        r.code, r.name, r.score,
+        r.hit.bb_bull ? 1 : 0, r.hit.gs_zone ? 1 : 0, r.hit.radar_bull ? 1 : 0,
+        r.hit.trend_pos_ok ? 1 : 0, r.hit.org_active ? 1 : 0,
+        r.mx === null ? '' : r.mx, r.pjx === null ? '' : r.pjx,
+        r.close === null ? '' : r.close, r.pct === null ? '' : r.pct,
+        r.missing ? '不在快照' : (r.lack.length ? '数据不足:' + r.lack.join('/') : '')
+      ].join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'score_' + CUR + '_' + (SNAP.date || '').replace(/-/g, '') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  // 极简 txt：只有 6 位代码 + 名称，一行一只，供通达信/其它工具直接吃
+  function exportTxt(){
+    if (!ROWS.length){ alert('当前列表是空的'); return; }
+    var lines = sorted().map(function(r){
+      return r.code + ' ' + (r.name || '');
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = CUR + '_' + (SNAP.date || '').replace(/-/g, '') + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  // ---------- 事件 ----------
+  function bind(){
+    document.getElementById('listNames').addEventListener('click', function(e){
+      var it = e.target.closest('.litem');
+      if (!it) return;
+      CUR = it.dataset.name;
+      try { localStorage.setItem(LS_CUR, CUR); } catch (err) { /* 忽略 */ }
+      renderNames();
+      buildRows();
+      renderTable();
+    });
+
+    document.getElementById('tablewrap').addEventListener('click', function(e){
+      var del = e.target.closest('.del');
+      if (del){
+        if (confirm('从列表移除 ' + del.dataset.del + '？')) removeCode(del.dataset.del);
+        return;
+      }
+      var th = e.target.closest('th[data-sort]');
+      if (th){
+        SORT = th.dataset.sort;
+        document.getElementById('sortSel').value = SORT;
+        renderTable();
+        return;
+      }
+      var k = e.target.closest('a[data-k]');
+      if (k){
+        try {
+          if (window.parent && window.parent !== window){
+            var code = k.dataset.k;
+            var codes = ROWS.map(function(r){ return { code: r.code, name: r.name || '' }; });
+            var idx = codes.findIndex(function(s){ return s.code === code; });
+            window.parent.sessionStorage.setItem('chartNavCtx', JSON.stringify({ source: 'lists', label: '列表·' + CUR, codes: codes, index: idx >= 0 ? idx : 0 }));
+            window.parent.sessionStorage.setItem('chartCode', code);
+            window.parent.sessionStorage.setItem('klineCode', code);
+            window.parent.location.hash = '#/chart';
+          }
+        } catch (err) { /* 跨域忽略 */ }
+      }
+    });
+
+    document.getElementById('sortSel').addEventListener('change', function(){
+      SORT = this.value;
+      renderTable();
+    });
+
+    document.getElementById('btnNew').addEventListener('click', function(){
+      var name = (prompt('新建列表名称（中文/字母/数字/下划线）', '') || '').trim();
+      if (!name) return;
+      api('POST', { op: 'save', name: name, items: [] }).then(function(d){
+        if (!d.ok){ alert('新建失败：' + d.error); return; }
+        LISTS = d.lists || LISTS;
+        CUR = name;
+        try { localStorage.setItem(LS_CUR, CUR); } catch (err) { /* 忽略 */ }
+        renderNames(); buildRows(); renderTable();
+      });
+    });
+
+    document.getElementById('btnDel').addEventListener('click', function(){
+      var cur = curList();
+      if (!cur) return;
+      if (!confirm('删除列表「' + cur.name + '」（' + cur.items.length + ' 只）？\n文件会移到 lists\\_deleted，不会直接抹掉。')) return;
+      api('POST', { op: 'delete', name: cur.name }).then(function(d){
+        if (!d.ok){ alert('删除失败：' + d.error); return; }
+        LISTS = d.lists || [];
+        CUR = LISTS.length ? LISTS[0].name : '';
+        try { localStorage.setItem(LS_CUR, CUR); } catch (err) { /* 忽略 */ }
+        renderNames(); buildRows(); renderTable();
+      });
+    });
+
+    document.getElementById('btnPaste').addEventListener('click', function(){
+      var txt = prompt('粘贴股票代码（6 位，逗号/空格/换行分隔都行）', '');
+      if (txt === null) return;
+      var codes = parseText(txt);
+      if (!codes.length){ alert('没识别出 6 位代码'); return; }
+      addCodes(codes, '粘贴');
+    });
+
+    document.getElementById('btnImport').addEventListener('click', function(){
+      var inp = document.getElementById('fileIn');
+      if (!inp){
+        inp = document.createElement('input');
+        inp.type = 'file';
+        inp.id = 'fileIn';
+        inp.accept = '.txt,.csv,.sel';
+        inp.style.display = 'none';
+        inp.addEventListener('change', function(){
+          if (!inp.files || !inp.files[0]) return;
+          var file = inp.files[0];
+          var reader = new FileReader();
+          reader.onload = function(){
+            var buf = reader.result;
+            var codes = /\.sel$/i.test(file.name) ? parseSel(buf) : parseText(new TextDecoder('utf-8').decode(buf));
+            if (!codes || !codes.length){ alert('文件里没有找到 6 位股票代码'); return; }
+            addCodes(codes, file.name);
+          };
+          reader.readAsArrayBuffer(file);
+          inp.value = '';
+        });
+        document.body.appendChild(inp);
+      }
+      inp.click();
+    });
+
+    document.getElementById('btnExport').addEventListener('click', exportCsv);
+    document.getElementById('btnExportTxt').addEventListener('click', exportTxt);
+
+    document.getElementById('btnReload').addEventListener('click', load);
+  }
+
+  function load(){
+    api('GET').then(function(d){
+      if (!d.ok){ document.getElementById('tablewrap').innerHTML = '<div class="empty"><b>列表接口不可用</b><span>' + esc(d.error || '') + '</span></div>'; return; }
+      LISTS = d.lists || [];
+      if (!curList()){
+        var saved = '';
+        try { saved = localStorage.getItem(LS_CUR) || ''; } catch (e) { saved = ''; }
+        var hit = LISTS.filter(function(l){ return l.name === saved; })[0];
+        CUR = hit ? hit.name : (LISTS.length ? LISTS[0].name : '');
+      }
+      renderNames(); buildRows(); renderTable();
+    }).catch(function(e){
+      document.getElementById('tablewrap').innerHTML = '<div class="empty"><b>请求失败</b><span>' + esc(e.message) + '（需从 8800 端的复盘平台打开）</span></div>';
+    });
+  }
+
+  // ---------- 截面日期（历史回看时给整份列表按那一天打分）----------
+  function applySnap(p){
+    SNAP = p || { rows: [] };
+    BY_CODE = Object.create(null);
+    (SNAP.rows || []).forEach(function(r){ BY_CODE[r.code] = r; });
+    buildRows();
+    renderTable();
+  }
+
+  function switchDate(d){
+    var msg = document.getElementById('dtMsg');
+    if (!d || d === SNAP.date){ if (msg) msg.textContent = ''; return; }
+    if (msg) msg.textContent = '加载…';
+    fetch('/api/snapshot?date=' + encodeURIComponent(d))
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(p){
+        applySnap(p);
+        if (msg) msg.textContent = '· ' + p.date;
+        try { localStorage.setItem('jrsds_date', d); } catch (e) { /* 忽略 */ }
+      })
+      .catch(function(e){
+        if (msg) msg.textContent = '失败：' + e.message;
+        document.getElementById('dtSel').value = SNAP.date;
+      });
+  }
+
+  function loadDates(){
+    var sel = document.getElementById('dtSel');
+    var msg = document.getElementById('dtMsg');
+    fetch('/api/snapshot/meta').then(function(r){ return r.json(); }).then(function(d){
+      if (!d || !d.ok){ if (msg) msg.textContent = '历史不可用'; return; }
+      var saved = '';
+      try { saved = localStorage.getItem('jrsds_date') || ''; } catch (e) { saved = ''; }
+      if (saved && d.dates.indexOf(saved) < 0) saved = '';
+      var cur = saved || SNAP.date;
+      sel.innerHTML = d.dates.slice().reverse().map(function(x){
+        return '<option value="' + x + '"' + (x === cur ? ' selected' : '') + '>' + x + '</option>';
+      }).join('');
+      if (msg) msg.textContent = d.days + ' 个交易日';
+      if (cur && cur !== SNAP.date) switchDate(cur);
+    }).catch(function(){
+      if (msg) msg.textContent = '历史不可用（策略服务未启动）';
+    });
+    sel.addEventListener('change', function(e){ switchDate(e.target.value); });
+  }
+
+  bind();
+  load();
+  loadDates();
+})();
+</script>
+</body>
+</html>

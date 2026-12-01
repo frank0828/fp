@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+data/
+fupan_platform/jrsds_xuangu/snapshot.js
+fupan_platform/jrsds_xuangu/sectors.js
+fupan_platform/jrsds_xuangu/index_series.json
+fupan_platform/jrsds_xuangu/series.json
+fupan_platform/jrsds_xuangu/block_members.json
+fupan_platform/jrsds_xuangu/panel/
+fupan_platform/jrsds_xuangu/result/
+fupan_platform/jrsds_xuangu/results/

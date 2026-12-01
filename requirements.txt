@@ -1,0 +1,17 @@
+# Review platform - main runtime dependencies
+# Install inside the conda stock environment:
+#   python -m pip install -r requirements.txt
+
+flask>=2.0
+pandas>=2.2.3
+numpy>=2.2.4
+pyarrow>=21.0.0
+filelock>=3.13
+
+akshare>=1.17.83
+adata>=2.9.4
+tushare>=1.4.24
+baostock>=0.8.9
+yfinance>=0.2.66
+mootdx>=0.11.7
+requests>=2.32.3

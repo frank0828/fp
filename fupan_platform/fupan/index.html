@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>复盘平台</title>
+<style>
+:root{
+  /* 底色 */
+  --bg:#141414;          /* 页面根背景 */
+  --panel:#1b1b1b;       /* 区块 / 卡片 */
+  --panel2:#232323;      /* 区块内项 / hover 底 */
+  --input:#0c0c0c;       /* 输入框 */
+  --line:#2f2f2f;        /* 细分割线 */
+  --line-row:#222222;    /* 表格行分隔（比 --line 更暗） */
+  --line2:#3a3a3a;       /* 控件边框 */
+
+  /* 文字 */
+  --text:#d0d0d0;        /* 正文 */
+  --hi:#ffffff;          /* 标题 / 强调 */
+  --muted:#7a7a7a;       /* 次要 / 单位 / 表头 */
+
+  /* 语义色 */
+  --up:#ff3b30;          /* 涨 / 正数 */
+  --down:#00b050;        /* 跌 / 负数 */
+  --brand:#c0392b;       /* 品牌红（选中 / 强调块） */
+  --maroon:#800000;      /* 深红边框（弹层 / 选中） */
+  --maroon-bg:#2a0000;   /* 深红底（选中项） */
+  --blue:#4e8ff1;        /* 链接 / 主按钮 */
+  --accent:#e0b050;      /* 收藏 / 警示星标 */
+  --link:#7fb3e8;        /* 可点击文字 */
+  --sel:#ff7043;         /* 弹层当前项 */
+  --ok:#1aa55f;          /* 成功状态 */
+  --chip-bg:#8b1a1a;     /* 已选条件标签底 */
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg); color:var(--text); font:12px/1.5 "Microsoft YaHei",system-ui,sans-serif;
+  display:flex; flex-direction:column; overflow:hidden;
+}
+/* ---------- 顶栏 ---------- */
+.topbar{
+  height:38px; flex:0 0 auto; display:flex; align-items:center; gap:14px;
+  padding:0 12px; background:var(--panel); border-bottom:1px solid var(--line);
+}
+.brand{color:var(--hi); font-weight:700; font-size:13px; letter-spacing:.5px}
+.brand span{color:var(--brand); margin-right:4px}
+.metaline{display:flex; gap:14px; color:var(--muted); font-size:11px}
+.metaline b{color:var(--text); font-weight:400}
+.spacer{flex:1}
+/* ---------- 主体 ---------- */
+.body{flex:1; display:flex; min-height:0}
+/* 侧栏 */
+.side{
+  width:186px; flex:0 0 186px; background:var(--panel); border-right:1px solid var(--line);
+  overflow-y:auto; padding:6px 0;
+}
+.grp{margin-bottom:2px}
+.grp>h4{
+  margin:0; padding:7px 12px 4px; color:var(--muted); font-size:11px; font-weight:400;
+  letter-spacing:.5px;
+}
+.nav{
+  display:flex; align-items:center; gap:7px; padding:6px 12px 6px 20px;
+  color:var(--text); cursor:pointer; border-left:2px solid transparent; white-space:nowrap;
+}
+.nav:hover{background:var(--panel2); color:var(--hi)}
+.nav.on{background:var(--panel2); color:var(--hi); border-left-color:var(--brand)}
+.nav .dot{width:5px;height:5px;border-radius:50%;background:var(--line2);flex:0 0 5px}
+.nav.on .dot{background:var(--brand)}
+.nav .tag{margin-left:auto; font-size:11px; color:var(--muted)}
+/* 内容区 */
+.main{flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg)}
+.main iframe{flex:1; width:100%; border:0; display:block; background:var(--bg)}
+.page{flex:1; overflow-y:auto; padding:12px 14px}
+/* ---------- 通用卡片 ---------- */
+.row{display:flex; gap:10px; flex-wrap:wrap}
+.card{
+  background:var(--panel); border:1px solid var(--line); padding:10px 12px; border-radius:2px;
+}
+.card h3{
+  margin:0 0 8px; font-size:12px; color:var(--hi); font-weight:700;
+  display:flex; align-items:center; gap:6px;
+}
+.card h3 em{font-style:normal; color:var(--muted); font-size:11px; font-weight:400}
+.kv{display:flex; gap:18px; flex-wrap:wrap}
+.kv div{color:var(--muted)}
+.kv div b{color:var(--hi); font-weight:700; font-size:15px; margin-left:4px}
+/* 表格 */
+table{width:100%; border-collapse:collapse; font-size:12px}
+th,td{padding:3px 6px; text-align:right; border-bottom:1px solid var(--line-row)}
+th{color:var(--muted); font-weight:400; text-align:right; position:sticky; top:0; background:var(--panel)}
+th:first-child,td:first-child{text-align:left}
+tbody tr:hover{background:var(--panel2)}
+.up{color:var(--up)} .down{color:var(--down)} .dim{color:var(--muted)}
+.pill{
+  display:inline-block; padding:1px 6px; border:1px solid var(--line2);
+  color:var(--muted); font-size:11px;
+}
+/* 空态 */
+.empty{color:var(--muted); text-align:center; padding:40px 0}
+.btn{
+  height:22px; padding:0 10px; background:var(--panel2); border:1px solid var(--line2);
+  color:var(--text); font-size:11px; cursor:pointer;
+}
+.btn:hover{color:var(--hi); border-color:var(--brand)}
+.btn.on{background:var(--maroon-bg); border-color:var(--maroon); color:var(--hi)}
+.placeholder{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:100%; gap:10px; color:var(--muted);
+}
+.placeholder b{color:var(--hi); font-size:13px}
+/* ---------- 图表（K 线 / ZIG） ---------- */
+.kbar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px}
+.kinput{
+  height:26px; padding:0 8px; background:var(--input); border:1px solid var(--line);
+  color:var(--text); font:12px/1.5 "Microsoft YaHei",system-ui,sans-serif; width:150px;
+}
+.kinput:focus{outline:none; border-color:var(--maroon)}
+.ksmall{width:62px}
+.ksep{width:1px; height:16px; background:var(--line); margin:0 4px}
+.kchart{position:relative; width:100%; background:var(--input); border:1px solid var(--line); overflow:hidden}
+.kchart canvas{display:block}
+.klegend{display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; color:var(--muted); font-size:11px}
+.klegend i{display:inline-block; width:8px; height:8px; margin-right:4px; vertical-align:middle}
+.kdtip{
+  position:absolute; z-index:10; display:none; background:var(--panel); border:1px solid var(--line2);
+  padding:6px 8px; font-size:11px; line-height:1.6; color:var(--text); white-space:nowrap; pointer-events:none;
+}
+.kdtip b{color:var(--hi); font-weight:400}
+.kdtip em{font-style:normal; color:var(--muted)}
+.klink{color:var(--link); cursor:pointer; text-decoration:none}
+.klink:hover{color:var(--hi); text-decoration:underline}
+.kdot-zig{background:var(--accent)}
+.kdot-up{background:var(--up)}
+.kdot-down{background:var(--down)}
+.chart-page{min-height:0}
+.chart-page select,.chart-page input[type=date]{height:26px;color:var(--text);background:var(--input);border:1px solid var(--line2);padding:2px 6px;color-scheme:dark}
+.chart-page label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.chart-page .btn{height:26px}
+.chart-page summary{cursor:pointer;color:var(--muted);padding:5px 0}
+.chart-settings{border-top:1px solid var(--line);margin-bottom:6px}
+.chart-sub-setting{display:flex;align-items:center;gap:4px;background:var(--panel2);padding:4px;border:1px solid var(--line)}
+.chart-sub-setting .kinput{width:85px}
+.chart-sub-setting .btn{padding:0 6px}
+.chart-quote{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;min-height:48px;padding:8px 4px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.chart-quote .quote-price{font-size:24px;line-height:1.2}
+.chart-navigation{display:flex;align-items:center;gap:12px;color:var(--muted);padding:6px 0;font-size:11px}
+.chart-navigation input{flex:1;min-width:100px;accent-color:var(--accent)}
+.chart-status{color:var(--accent);font-size:12px;min-height:20px;overflow-wrap:anywhere}
+.chart-focused{position:fixed;inset:0;z-index:100;overflow:auto;margin:0!important;background:var(--bg)}
+.chart-page .kdtip{white-space:normal;width:max-content;max-width:min(640px,90%);max-height:85%;overflow:hidden}
+#cnote{overflow-wrap:anywhere}
+#ctable{overflow-x:auto}
+/* ---------- 弹层 / 多选（UI_SPEC 4.7 4.8） ---------- */
+.picker{
+  position:absolute; z-index:200; display:none; background:var(--panel); border:1px solid var(--maroon);
+  box-shadow:0 6px 18px rgba(0,0,0,.7); padding:6px; min-width:190px;
+}
+.picker.open{display:block}
+.picker .ph{font-size:11px; color:var(--hi); margin-bottom:4px}
+.picker .psearch{
+  width:100%; height:22px; background:var(--input); border:1px solid var(--line);
+  color:var(--text); font:12px/1.5 "Microsoft YaHei",system-ui,sans-serif; padding:0 6px; margin-bottom:4px;
+}
+.picker .plist{max-height:260px; overflow-y:auto}
+.picker .prow{line-height:22px; padding:0 6px; cursor:pointer; white-space:nowrap; color:var(--text)}
+.picker .prow:hover{background:var(--panel2)}
+.picker .prow.on{color:var(--sel)}
+.picker .prow input{margin-right:6px; vertical-align:middle}
+.selchips{display:flex; flex-wrap:wrap; gap:4px}
+.schip{
+  display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 6px;
+  background:var(--chip-bg); border:1px solid var(--brand); color:var(--hi); font-size:11px;
+}
+.schip .x{cursor:pointer; color:var(--text)}
+.schip .x:hover{color:var(--hi)}
+/* ---------- 进度条（UI_SPEC 4.11） ---------- */
+.prog{display:flex; align-items:center; gap:8px}
+.pbar{flex:1; max-width:320px; height:4px; background:var(--line); overflow:hidden}
+.pbar i{display:block; height:4px; background:var(--brand)}
+.prog span{font-size:11px; color:var(--muted); white-space:nowrap}
+.prog.err .pbar i{background:var(--muted)}
+.prog.err span{color:var(--accent)}
+/* ---------- 双栏结果（UI_SPEC 4.12） ---------- */
+.split{display:flex; gap:10px; align-items:flex-start}
+.split-main{flex:1; min-width:0}
+.split-side{flex:0 0 320px; min-width:0}
+@media(max-width:900px){
+  .split{flex-direction:column}
+  .split-side{flex-basis:auto; width:100%}
+}
+@media(max-width:900px){.side{width:146px;flex-basis:146px}.page{padding:8px}.chart-navigation{flex-wrap:wrap}.chart-navigation input{width:100%}.chart-quote{font-size:11px}}
+
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span>◤</span>复盘平台</div>
+  <div class="metaline" id="metal">
+    <span>加载中…</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="metaline" id="clock"></div>
+</div>
+
+<div class="body">
+  <nav class="side" id="side"></nav>
+  <div class="main" id="main"></div>
+</div>
+
+<script src="chart.js"></script>
+<script src="chartpage.js"></script>
+<script src="watch.js"></script>
+<script src="techsel.js"></script>
+<script src="northsel.js"></script>
+<script src="starsky.js"></script>
+<script src="pattern.js"></script>
+<script src="alert.js"></script>
+<script src="spirit.js"></script>
+<script src="bkhot.js"></script>
+<script src="rt.js"></script>
+<script src="yinyangpu.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

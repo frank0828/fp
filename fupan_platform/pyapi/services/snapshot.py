@@ -1,0 +1,204 @@
+# -*- coding: utf-8 -*-
+"""策略选股 · 历史面板切片服务。
+
+数据源是 `jrsds_xuangu/panel/`（由 jrsds_build_panel.py 生成的按月分区 parquet），
+按日期切出一整张截面，字段名与前端 `fields.js` 的 id 一一对应。
+
+对外三件事：
+  meta()          可用日期清单（下拉框用）
+  day(date)       某一天的截面（与旧 snapshot.js 结构完全一致）
+  panel_frame()   给定月份的分区 DataFrame（带 LRU，供其他模块复用）
+"""
+import glob
+import gzip
+import json
+import os
+import threading
+import time
+
+import pandas as pd
+
+PANEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'jrsds_xuangu', 'panel')
+PANEL_DIR = os.path.abspath(PANEL_DIR)
+
+# 布尔字段一律输出 1/0（不是 true/false）：
+# lists.html 的打分用 `v[x] === 1` 严格比较，index.html 的筛选用 `v > 0`，两边都得成立。
+BOOL_COLS = [
+    'is_limit_up', 'is_limit_down', 'is_ex_dividend',
+    'sig_macd_gold', 'sig_macd_dead', 'sig_macd_gold_above0', 'sig_macd_gold_below0',
+    'sig_macd_above0', 'sig_macd_below0', 'sig_macd_bar_up',
+    'sig_kdj_gold', 'sig_kdj_dead', 'sig_kdj_oversold', 'sig_kdj_overbought',
+    'sig_ma_bull', 'sig_ma_bear',
+    'sig_cross_ma5', 'sig_cross_ma10', 'sig_cross_ma20', 'sig_cross_ma60',
+    'sig_break_ma5', 'sig_break_ma10', 'sig_break_ma20', 'sig_break_ma60',
+    'sig_high20', 'sig_high60', 'sig_low20', 'sig_low60',
+    'sig_vol_surge', 'sig_vol_shrink', 'sig_rsi_oversold', 'sig_rsi_overbought',
+    'sig_boll_up', 'sig_boll_down',
+    'bb_bull', 'gs_zone', 'radar_bull', 'trend_pos_ok', 'org_active',
+]
+
+_lock = threading.Lock()
+META = None
+_META_SIG = None                       # 生成 META 时两个 meta 文件的签名
+_MONTH = {'ym': None, 'sig': None, 'df': None}   # 只留最近一个月，约 100MB
+_DAYS = {}                             # date -> gzip bytes（单日约 3.4MB）
+_DAYS_ORDER = []
+DAY_CACHE_MAX = 6
+
+
+def _sig(path):
+    """文件的 (mtime, size) 签名；不存在返回 None。用于判断缓存是否还新鲜。"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (int(st.st_mtime), st.st_size)
+
+
+def _month_sig(ym):
+    """某月分区全量 part 的签名：任一 part 被重写（--append/redo）都会变。"""
+    files = sorted(glob.glob(os.path.join(PANEL_DIR, 'ym=%s' % ym, 'part-*.parquet')))
+    return tuple((os.path.basename(p),) + _sig(p) for p in files)
+
+
+def _norm(date):
+    """'20261026' / '2026-10-26' / '2026/10/26' → '2026-10-26'。"""
+    s = ''.join(ch for ch in str(date or '') if ch.isdigit())
+    if len(s) == 8:
+        return '%s-%s-%s' % (s[:4], s[4:6], s[6:8])
+    return ''
+
+
+def meta(force=False):
+    """面板元信息；面板不存在时返回 {'ok': False}。
+
+    _meta.json 或 series_meta.json 一变就重读（原来只在进程内缓存一次，
+    面板每天 append 之后必须重启 pyapi 才看得见新日期）。
+    """
+    global META, _META_SIG
+    p = os.path.join(PANEL_DIR, '_meta.json')
+    sm = os.path.join(PANEL_DIR, 'series_meta.json')
+    sig = (_sig(p), _sig(sm))
+    if META is not None and not force and sig == _META_SIG:
+        return META
+    _META_SIG = sig
+    if not os.path.exists(p):
+        META = {'ok': False, 'error': '面板未构建：python jrsds_build_panel.py'}
+        return META
+    with open(p, encoding='utf-8') as f:
+        m = json.load(f)
+    m['ok'] = True
+    # 交易日历以 panel/_meta.json 的 all_dates 为底（构建面板时记录的全量日期），
+    # series_meta.json 只做并集兜底。
+    # 原来这里是「series_meta 有就整体覆盖」，而 series_meta 由 jrsds_build_series.py
+    # 单独生成、不跟每日更新走，结果面板已经有 10-30 了、可选日期却卡在 10-27。
+    dates = m.get('all_dates') or m.get('dates') or []
+    if os.path.exists(sm):
+        try:
+            with open(sm, encoding='utf-8') as f:
+                s = json.load(f)
+            if s.get('dates'):
+                dates = sorted(set(dates) | set(s['dates']))
+        except Exception:
+            pass
+    available_months = {
+        os.path.basename(os.path.dirname(p))[3:]
+        for p in glob.glob(os.path.join(PANEL_DIR, 'ym=*', 'part-*.parquet'))
+    }
+    dates = [d for d in dates if d[:7] in available_months]
+    m['dates'] = dates
+    m['days'] = len(dates)
+    m['fields'] = len(m.get('fields') or [])
+    if dates:
+        m['first_date'] = dates[0]
+        m['last_date'] = dates[-1]
+    else:
+        m['first_date'] = None
+        m['last_date'] = None
+    META = m
+    return META
+
+
+def _month_frame(ym):
+    """取某月分区（多 part 合并），LRU 只留一个月。
+
+    分区文件一旦被重写（panel --append 会重写当月 part），签名变化即重新读取，
+    并顺手清掉 _DAYS —— 单日 gzip 是从这个 DataFrame 切出来的，会跟着过期。
+    """
+    sig = _month_sig(ym)
+    if _MONTH['ym'] == ym and _MONTH['sig'] == sig:
+        return _MONTH['df']
+    if not sig:
+        return None
+    files = [os.path.join(PANEL_DIR, 'ym=%s' % ym, s[0]) for s in sig]
+    df = pd.concat([pd.read_parquet(p) for p in files], ignore_index=True)
+    with _lock:
+        _MONTH['ym'] = ym
+        _MONTH['sig'] = sig
+        _MONTH['df'] = df
+        _DAYS.clear()
+        del _DAYS_ORDER[:]
+    return df
+
+
+def day(date, use_cache=True):
+    """某一天的截面。返回 {'ok':True,'date':...,'count':N,'rows':[...]}。
+
+    rows 的元素形如 {'code','name','date','v':{字段:值}}，
+    与旧 snapshot.js 完全同构，前端可以直接替换 SNAPSHOT。
+    """
+    d = _norm(date)
+    m = meta()
+    if not m.get('ok'):
+        return m
+    if not d:
+        d = m.get('last_date')
+    if d not in (m.get('dates') or []):
+        return {'ok': False, 'error': '面板里没有这一天：%s' % (date or '')}
+
+    with _lock:
+        if use_cache and d in _DAYS:
+            return {'ok': True, 'cached': True, 'payload': _DAYS[d]}
+
+    df = _month_frame(d[:7])
+    if df is None:
+        return {'ok': False, 'error': '缺少分区：ym=%s' % d[:7]}
+    # dt = 截面日期（停牌股也在，date 列标记它真实的最后交易日）
+    key = 'dt' if 'dt' in df.columns else 'date'
+    sub = df[df[key] == d]
+    if sub.empty:
+        return {'ok': False, 'error': '该日无数据：%s' % d}
+
+    drop = {'code', 'name', 'date'}
+    sub = sub.drop(columns=[c for c in sub.columns if c in drop])
+    for c in BOOL_COLS:
+        if c in sub.columns:
+            sub[c] = sub[c].astype('float64')   # bool → 1.0/0.0（object 转换后是 Python float）
+    sub = sub.astype(object).where(pd.notna(sub), None)
+    records = sub.to_dict('records')
+
+    base = df.loc[sub.index, ['code', 'name', 'date']]
+    codes = base['code'].tolist()
+    names = base['name'].tolist()
+    dates = base['date'].tolist()
+    rows = []
+    for i, rec in enumerate(records):
+        v = {k: val for k, val in rec.items() if val is not None}
+        rows.append({'code': codes[i], 'name': names[i], 'date': dates[i], 'v': v})
+
+    payload = {
+        'date': d,
+        'count': len(rows),
+        'stocks': m.get('stocks'),
+        'rows': rows,
+    }
+    blob = gzip.compress(json.dumps(payload, ensure_ascii=False,
+                                    separators=(',', ':')).encode('utf-8'), 5)
+
+    with _lock:
+        _DAYS[d] = blob
+        _DAYS_ORDER.append(d)
+        while len(_DAYS_ORDER) > DAY_CACHE_MAX:
+            old = _DAYS_ORDER.pop(0)
+            _DAYS.pop(old, None)
+    return {'ok': True, 'cached': False, 'payload': blob}
