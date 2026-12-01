@@ -261,7 +261,7 @@ function pyProbe() {
       port: PY_URL.port || 80,
       path: '/health',
       method: 'GET',
-      timeout: 2500,
+      timeout: 12000,
     }, (r) => {
       let body = '';
       r.on('data', (c) => { body += c; });

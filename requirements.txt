@@ -7,6 +7,8 @@ pandas>=2.2.3
 numpy>=2.2.4
 pyarrow>=21.0.0
 filelock>=3.13
+pymysql>=1.1.1
+python-dotenv>=1.0.1
 
 akshare>=1.17.83
 adata>=2.9.4

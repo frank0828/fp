@@ -10,7 +10,7 @@ import sys
 
 from flask import Flask, jsonify, request
 
-from . import bootstrap, EXTERNAL_DATA_ROOT
+from . import bootstrap, EXTERNAL_DATA_ROOT, db
 from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu
 from .services.scan import Busy
 
@@ -54,12 +54,20 @@ def body():
 
 @app.get('/health')
 def health():
-    return jsonify({
+    result = {
         'ok': True,
         'version': APP_VERSION,
         'python': sys.version.split()[0],
+        'data_source': db.data_source(),
         'data_root': os.path.isdir(DATA_ROOT),
-    })
+    }
+    if db.mysql_enabled():
+        try:
+            result['mysql'] = db.health()
+        except Exception as exc:
+            result['ok'] = False
+            result['mysql_error'] = '%s: %s' % (type(exc).__name__, exc)
+    return jsonify(result)
 
 
 # ---------- 策略选股 · 历史面板切片 ----------
