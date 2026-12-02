@@ -220,8 +220,8 @@ def period_end_trade_date(conn, start, end):
 
 def validate_tushare_permissions(client, conn, trade_date):
     ref = pd.Timestamp(trade_date)
-    week_start = (ref - pd.Timedelta(days=ref.weekday())).strftime("%Y%m%d")
-    week_end = (ref + pd.Timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
+    week_start = (ref - pd.Timedelta(days=int(ref.weekday()))).strftime("%Y%m%d")
+    week_end = (ref + pd.Timedelta(days=int(6 - ref.weekday()))).strftime("%Y%m%d")
     week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
     try:
         client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week")
@@ -233,10 +233,18 @@ def validate_tushare_permissions(client, conn, trade_date):
 
 def update_klines(client, conn, dates):
     total = 0
-    for trade_date in dates:
+    effective = []
+    last = len(dates) - 1
+    for idx, trade_date in enumerate(dates):
         daily = normalize_kline(client.call("daily", trade_date=trade_date), "daily")
         if daily.empty:
+            if idx == last:
+                # 当日收盘前（或 Tushare 尚未发布）取不到数据属正常情况：
+                # 跳过该日，下次运行由 lookback 补回，不中断整次更新。
+                logging.warning("Tushare 个股日线在 %s 返回为空（尚未发布），本次跳过该日", trade_date)
+                break
             raise RuntimeError("Tushare 个股日线在 %s 返回为空，可能尚未发布" % trade_date)
+        effective.append(trade_date)
         total += upsert_df(conn, "stock_daily", KLINE_COLS, daily, ("ts_code", "trade_date"))
 
         weekly = normalize_kline(client.call("weekly", trade_date=trade_date), "weekly")
@@ -245,8 +253,8 @@ def update_klines(client, conn, dates):
         total += upsert_df(conn, "stock_monthly", KLINE_COLS, monthly, ("ts_code", "trade_date"))
 
         ref = pd.Timestamp(trade_date)
-        week_start = (ref - pd.Timedelta(days=ref.weekday())).strftime("%Y%m%d")
-        week_end = (ref + pd.Timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
+        week_start = (ref - pd.Timedelta(days=int(ref.weekday()))).strftime("%Y%m%d")
+        week_end = (ref + pd.Timedelta(days=int(6 - ref.weekday()))).strftime("%Y%m%d")
         week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
         week_snapshot = normalize_kline(client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week"), "weekly", snapshot=True)
         if week_snapshot.empty:
@@ -270,21 +278,24 @@ def update_klines(client, conn, dates):
         total += upsert_df(conn, "sector_daily", SECTOR_DAILY_COLS, sw, ("ts_code", "trade_date"))
         logging.info("K线更新 %s：daily=%d weekly=%d monthly=%d ths=%d sw=%d", trade_date, len(daily), len(weekly), len(monthly), len(ths), len(sw))
 
-    start = min(dates)
+    if not effective:
+        raise RuntimeError("最近的交易日（%s）行情均未发布，请收盘后再运行" % ", ".join(dates))
+    start = min(effective)
+    end = max(effective)
     for ts_code in INDEX_CONFIG:
         for period in ("daily", "weekly", "monthly"):
-            df = client.call("index_%s" % period, ts_code=ts_code, start_date=start, end_date=max(dates))
+            df = client.call("index_%s" % period, ts_code=ts_code, start_date=start, end_date=end)
             normalized = normalize_kline(df, period, index=True)
             if period == "daily":
                 if normalized.empty:
-                    raise RuntimeError("Tushare 指数日线 %s 在 %s ~ %s 返回为空" % (ts_code, start, max(dates)))
+                    raise RuntimeError("Tushare 指数日线 %s 在 %s ~ %s 返回为空" % (ts_code, start, end))
                 returned_dates = {pd.Timestamp(value).strftime("%Y%m%d") for value in normalized["trade_date"]}
-                missing_dates = sorted(set(dates) - returned_dates)
+                missing_dates = sorted(set(effective) - returned_dates)
                 if missing_dates:
                     raise RuntimeError("Tushare 指数日线 %s 缺少日期：%s" % (ts_code, ", ".join(missing_dates)))
             total += upsert_df(conn, "index_%s" % period, KLINE_COLS, normalized, ("ts_code", "trade_date"))
             logging.info("指数更新 %s %s：%d", ts_code, period, len(normalized))
-    return total
+    return total, effective
 
 
 def update_sector_members(client, conn, sectors, limit=0):
@@ -471,7 +482,8 @@ def main():
 
             status["reference_rows"] = update_calendar_and_security(client, conn, today)
             sectors, status["sector_rows"] = update_sector_catalog(client, conn)
-            status["kline_rows"] = update_klines(client, conn, dates)
+            status["kline_rows"], dates = update_klines(client, conn, dates)
+            status["trade_dates"] = dates
             indicators = fetch_daily_indicators(client, dates)
             status["member_rows"] = update_sector_members(client, conn, sectors, args.limit)
 

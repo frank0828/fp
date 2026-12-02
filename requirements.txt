@@ -1,9 +1,11 @@
 # Review platform - main runtime dependencies
-# Install inside the conda stock environment:
-#   python -m pip install -r requirements.txt
+# Install into the project virtualenv:
+#   python -m venv .venv
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
 
 flask>=2.0
-pandas>=2.2.3
+# pandas 3.x 默认开启 Copy-on-Write 且字符串 dtype 变更，与 2.x 行为不一致，先锁在 2.x
+pandas>=2.2.3,<3
 numpy>=2.2.4
 pyarrow>=21.0.0
 filelock>=3.13

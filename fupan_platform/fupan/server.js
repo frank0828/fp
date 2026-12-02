@@ -15,6 +15,21 @@ const PORT = Number(process.argv[2] || 8800);
 const PY = String(process.env.FUPAN_PY || 'http://127.0.0.1:5100').replace(/\/+$/, '');
 const PY_URL = new URL(PY);
 
+// 本地 Python 解释器（供 /api/run 调用工具脚本用）：
+// 优先 FUPAN_PYTHON 环境变量，其次项目根目录 .venv，最后退回 PATH 中的 python
+const PY_BIN = (() => {
+  const win = process.platform === 'win32';
+  const rel = win ? ['Scripts', 'python.exe'] : ['bin', 'python3'];
+  const cands = [];
+  if (process.env.FUPAN_PYTHON) cands.push(process.env.FUPAN_PYTHON);
+  cands.push(path.join(PACKAGE_ROOT, '.venv', ...rel));
+  cands.push(path.resolve(ROOT, '..', '.venv', ...rel));
+  for (const c of cands) {
+    try { if (fs.existsSync(c)) return c; } catch (e) { /* ignore */ }
+  }
+  return win ? 'python' : 'python3';
+})();
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -378,7 +393,7 @@ function handleRun(req, res) {
     if (!t) return sendJson(res, 400, { ok: false, error: '工具未登记: ' + tool });
 
     const t0 = Date.now();
-    const cp = spawn('python', t.cmd.concat(args), { cwd: t.cmd[0] === '-m' ? t.cwd : t.cwd, timeout: 120000 });
+    const cp = spawn(PY_BIN, t.cmd.concat(args), { cwd: t.cwd, timeout: 120000, env: process.env });
     let out = '';
     let err = '';
     cp.stdout.on('data', (d) => { out += d.toString('utf8'); if (out.length > 2e5) out = out.slice(-2e5); });
@@ -1196,6 +1211,7 @@ http.createServer((req, res) => {
   serveFile(req, res, file);
 }).listen(PORT, '127.0.0.1', () => {
   console.log('fupan platform  http://127.0.0.1:' + PORT);
+  console.log('python        ' + PY_BIN);
   pyProbe().then(function (py) {
     console.log('pyapi ' + PY + ' → ' + (py.ok ? 'ok' : '未启动'));
   });
