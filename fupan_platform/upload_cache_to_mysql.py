@@ -236,7 +236,6 @@ def main():
     reusable_archive = False
     if archive_path.exists() and fingerprint_path.exists():
         reusable_archive = fingerprint_path.read_text(encoding="utf-8").strip() == fingerprint
-    completed = False
     try:
         if not reusable_archive:
             with tempfile.NamedTemporaryFile(prefix="fupan_cache_", suffix=".tar.gz", dir=meta_dir, delete=False) as fh:
@@ -263,14 +262,10 @@ def main():
                     (cache_key, 1, uploaded_size),
                 )
             conn.commit()
-        completed = True
         print("upload complete: changed=%s chunks=%d" % (changed, chunks), flush=True)
     finally:
-        if completed:
-            archive_path.unlink(missing_ok=True)
-            fingerprint_path.unlink(missing_ok=True)
-        elif archive_path.exists():
-            print("archive kept for retry: %s" % archive_path, flush=True)
+        if archive_path.exists():
+            print("archive kept: %s" % archive_path, flush=True)
 
 
 if __name__ == "__main__":
