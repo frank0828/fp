@@ -231,6 +231,25 @@ def validate_tushare_permissions(client, conn, trade_date):
         raise
 
 
+def tail_published(client, trade_date):
+    """检查某个交易日各表是否都已发布，返回 (是否就绪, 缺失的表名)。
+
+    盘中或数据延迟时，Tushare 各接口发布时间并不一致（常见：个股日线已出、
+    同花顺/申万板块日线还没出）。只看日线会把一半数据写进库，因此按表逐个确认。
+    """
+    checks = (
+        ("个股日线", lambda: client.call("daily", trade_date=trade_date)),
+        ("每日指标", lambda: client.call("daily_basic", trade_date=trade_date, fields=DAILY_BASIC_FIELDS)),
+        ("同花顺板块日线", lambda: client.call("ths_daily", trade_date=trade_date)),
+        ("申万板块日线", lambda: client.call("sw_daily", trade_date=trade_date)),
+    )
+    for name, fetch in checks:
+        df = fetch()
+        if df is None or df.empty:
+            return False, name
+    return True, ""
+
+
 def update_klines(client, conn, dates):
     total = 0
     effective = []
@@ -377,6 +396,8 @@ def fetch_daily_indicators(client, dates):
         if df.empty:
             raise RuntimeError("Tushare 每日指标在 %s 尚未发布或返回为空" % trade_date)
         frames.append(df)
+    if not frames:
+        raise RuntimeError("Tushare 每日指标全部为空，请收盘后再运行")
     incoming = pd.concat(frames, ignore_index=True)
     incoming["trade_date"] = incoming["trade_date"].astype(str)
     return incoming.reindex(columns=DAILY_INDICATOR_COLS).drop_duplicates(["ts_code", "trade_date"], keep="last")
@@ -476,8 +497,18 @@ def main():
             conn = db.connection()
             status["previous_stock_date"] = None
             dates, previous = trading_dates(conn, today, args.lookback_days)
-            status.update(previous_stock_date=previous, trade_dates=dates)
             logging.info("每日更新开始：%s ~ %s", dates[0], dates[-1])
+            # 最新交易日必须各表齐全才整日更新；盘中或数据延迟时整体延到下次，
+            # 避免出现“个股日线已写入、板块日线缺失”的半成品状态。
+            while dates:
+                ready, missing = tail_published(client, dates[-1])
+                if ready:
+                    break
+                logging.warning("最新交易日 %s 的%s尚未发布，本次跳过该日", dates[-1], missing)
+                dates = dates[:-1]
+            if not dates:
+                raise RuntimeError("最近的交易日行情均未发布，请收盘后再运行")
+            status.update(previous_stock_date=previous, trade_dates=dates)
             validate_tushare_permissions(client, conn, dates[-1])
 
             status["reference_rows"] = update_calendar_and_security(client, conn, today)
