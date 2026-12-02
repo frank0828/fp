@@ -1,0 +1,529 @@
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+import traceback
+from datetime import date, datetime, timedelta
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+import pandas as pd
+from filelock import FileLock, Timeout
+
+HERE = Path(__file__).resolve().parent
+PACKAGE_ROOT = HERE.parent
+sys.path.insert(0, str(PACKAGE_ROOT))
+
+from pyapi import db  # noqa: E402
+from data_hub.config import DAILY_BASIC_FIELDS, DAILY_INDICATOR_COLS, CSV_ENCODING, INDEX_CONFIG  # noqa: E402
+from data_hub.sources.tushare_src import pro_api  # noqa: E402
+from sync_mysql_data import BUILDER_VERSION, build_artifacts, data_root, required_artifacts, write_sync_manifest  # noqa: E402
+
+KLINE_COLS = [
+    "ts_code", "trade_date", "open", "high", "low", "close",
+    "pre_close", "change", "pct_chg", "volume", "amount",
+]
+SECURITY_COLS = [
+    "ts_code", "symbol", "name", "area", "industry", "cnspell", "market",
+    "list_date", "delist_date", "list_status",
+]
+CALENDAR_COLS = ["exchange", "cal_date", "is_open", "pretrade_date"]
+SECTOR_COLS = [
+    "ts_code", "name", "sector_type", "exchange", "list_date", "member_count",
+    "source", "level", "parent_code",
+]
+SECTOR_DAILY_COLS = [
+    "ts_code", "trade_date", "open", "high", "low", "close", "pre_close",
+    "avg_price", "change", "pct_change", "volume", "amount", "turnover_rate",
+    "total_mv", "float_mv", "source",
+]
+MEMBER_COLS = [
+    "sector_code", "ts_code", "member_name", "in_date", "out_date", "is_new",
+    "level", "l1_code", "l2_code", "l3_code", "source", "snapshot_date",
+]
+THS_TYPES = {"N": "概念指数", "I": "行业指数", "S": "风格指数", "R": "地区指数", "TH": "城市指数"}
+THS_PREFIX = {"TH": "703"}
+THS_EXCLUDE = {"991001", "886088", "886097", "886103", "886104", "886106", "886107", "886109", "886110"}
+
+
+class TushareClient:
+    def __init__(self):
+        self.pro = pro_api()
+        self.last_call = 0.0
+
+    def call(self, api, interval=0.15, **params):
+        last_error = None
+        for attempt in range(1, 6):
+            wait = interval - (time.monotonic() - self.last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self.last_call = time.monotonic()
+            try:
+                df = getattr(self.pro, api)(**params)
+                return pd.DataFrame() if df is None else df.copy()
+            except Exception as exc:
+                last_error = exc
+                message = str(exc)
+                if any(word in message for word in ("权限", "积分", "参数", "token", "Token")):
+                    raise
+                if any(word in message for word in ("频率", "限频", "每分钟", "最多访问", "200次/分钟", "429")):
+                    logging.warning("Tushare %s 触发限流，65 秒后重试（%s/5）", api, attempt)
+                    time.sleep(65)
+                    continue
+                logging.warning("Tushare %s 第 %s 次调用失败：%s", api, attempt, message[:180])
+                time.sleep(2 ** attempt)
+        raise RuntimeError("Tushare %s 重试 5 次后仍失败：%s" % (api, last_error))
+
+
+def as_date(value):
+    return pd.to_datetime(value, format="%Y%m%d", errors="coerce").dt.date
+
+
+def normalize_kline(df, period="daily", index=False, snapshot=False):
+    if df.empty:
+        return pd.DataFrame(columns=KLINE_COLS)
+    out = df.copy()
+    out["trade_date"] = as_date(out["trade_date"].astype(str))
+    out = out.rename(columns={"vol": "volume"})
+    for col in ("open", "high", "low", "close", "pre_close", "change", "pct_chg", "volume", "amount"):
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce")
+    if period == "daily" or snapshot or index:
+        if "volume" in out.columns:
+            out["volume"] = out["volume"] * 100
+        if "amount" in out.columns:
+            out["amount"] = out["amount"] * 1000
+    out = out.reindex(columns=KLINE_COLS).dropna(subset=["ts_code", "trade_date"])
+    return out.drop_duplicates(["ts_code", "trade_date"], keep="last")
+
+
+def normalize_sector_daily(df, source):
+    if df.empty:
+        return pd.DataFrame(columns=SECTOR_DAILY_COLS)
+    out = df.copy()
+    out["trade_date"] = as_date(out["trade_date"].astype(str))
+    out = out.rename(columns={"vol": "volume"})
+    for col in ("open", "high", "low", "close", "pre_close", "avg_price", "change", "pct_change", "volume", "amount", "turnover_rate", "total_mv", "float_mv"):
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce")
+    if source == "ths":
+        out["amount"] = float("nan")
+    out["source"] = source
+    return out.reindex(columns=SECTOR_DAILY_COLS).dropna(subset=["ts_code", "trade_date"]).drop_duplicates(["ts_code", "trade_date"], keep="last")
+
+
+def upsert_df(conn, table, columns, df, key_cols, commit=True):
+    if df.empty:
+        return 0
+    out = df.reindex(columns=columns).copy()
+    for col in out.columns:
+        if pd.api.types.is_datetime64_any_dtype(out[col]):
+            out[col] = out[col].dt.date
+    out = out.astype(object).where(pd.notna(out), None)
+    names = ", ".join("`%s`" % col for col in columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    updates = ", ".join("`%s`=VALUES(`%s`)" % (col, col) for col in columns if col not in key_cols)
+    sql = "INSERT INTO `%s` (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s" % (table, names, placeholders, updates)
+    rows = list(out.itertuples(index=False, name=None))
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    if commit:
+        conn.commit()
+    return len(rows)
+
+
+def update_calendar_and_security(client, conn, today):
+    start = (today - timedelta(days=400)).strftime("%Y%m%d")
+    end = (today + timedelta(days=400)).strftime("%Y%m%d")
+    frames = []
+    for exchange in ("SSE", "SZSE", "BSE"):
+        df = client.call("trade_cal", exchange=exchange, start_date=start, end_date=end)
+        if not df.empty:
+            frames.append(df)
+    if not frames:
+        raise RuntimeError("Tushare 交易日历返回为空")
+    calendar = pd.concat(frames, ignore_index=True)
+    calendar["cal_date"] = as_date(calendar["cal_date"].astype(str))
+    calendar["pretrade_date"] = as_date(calendar["pretrade_date"].astype(str))
+    calendar["is_open"] = pd.to_numeric(calendar["is_open"], errors="coerce").astype("Int64")
+    calendar = calendar.reindex(columns=CALENDAR_COLS).drop_duplicates(["exchange", "cal_date"], keep="last")
+    count = upsert_df(conn, "trade_calendar", CALENDAR_COLS, calendar, ("exchange", "cal_date"))
+
+    security = client.call("stock_basic", exchange="", list_status="L,D", fields=",".join(SECURITY_COLS))
+    if security.empty:
+        raise RuntimeError("Tushare 股票列表返回为空")
+    for col in ("list_date", "delist_date"):
+        if col in security.columns:
+            security[col] = as_date(security[col].astype(str))
+    security = security.reindex(columns=SECURITY_COLS).drop_duplicates("ts_code", keep="last")
+    count += upsert_df(conn, "security", SECURITY_COLS, security, ("ts_code",))
+    logging.info("参考数据更新完成：calendar=%d security=%d", len(calendar), len(security))
+    return count
+
+
+def update_sector_catalog(client, conn):
+    ths_frames = []
+    for code, label in THS_TYPES.items():
+        df = client.call("ths_index", exchange="A", type=code)
+        if df.empty:
+            continue
+        prefix = THS_PREFIX.get(code)
+        if prefix:
+            df = df[df["ts_code"].astype(str).str.startswith(prefix)].copy()
+        bare = df["ts_code"].astype(str).str.split(".").str[0]
+        df = df[~bare.isin(THS_EXCLUDE)].copy()
+        df = df.rename(columns={"count": "member_count", "type": "ths_type"})
+        df["sector_type"] = label
+        df["source"] = "ths"
+        df["level"] = code
+        df["list_date"] = as_date(df["list_date"].astype(str))
+        ths_frames.append(df)
+    if not ths_frames:
+        raise RuntimeError("Tushare 同花顺板块列表返回为空")
+    ths = pd.concat(ths_frames, ignore_index=True).drop_duplicates("ts_code", keep="last")
+
+    sw_frames = []
+    for level in ("L1", "L2", "L3"):
+        df = client.call("index_classify", level=level, src="SW2021")
+        if df.empty:
+            continue
+        df = df.rename(columns={"index_code": "ts_code", "industry_name": "name"})
+        df["source"] = "sw"
+        df["sector_type"] = "申万行业"
+        df["level"] = level
+        df["exchange"] = "SW"
+        df["list_date"] = pd.NaT
+        df["member_count"] = pd.NA
+        sw_frames.append(df)
+    if not sw_frames:
+        raise RuntimeError("Tushare 申万板块列表返回为空")
+    sw = pd.concat(sw_frames, ignore_index=True).drop_duplicates("ts_code", keep="last")
+    sectors = pd.concat([ths.reindex(columns=SECTOR_COLS), sw.reindex(columns=SECTOR_COLS)], ignore_index=True)
+    sectors = sectors.drop_duplicates("ts_code", keep="last")
+    count = upsert_df(conn, "sector", SECTOR_COLS, sectors, ("ts_code",))
+    logging.info("板块列表更新完成：ths=%d sw=%d", len(ths), len(sw))
+    return sectors, count
+
+
+def period_end_trade_date(conn, start, end):
+    df = db.query_df(
+        "SELECT MAX(cal_date) AS cal_date FROM trade_calendar "
+        "WHERE exchange=%s AND is_open=1 AND cal_date BETWEEN %s AND %s",
+        ("SSE", start, end),
+    )
+    if df.empty or pd.isna(df.iloc[0]["cal_date"]):
+        raise RuntimeError("交易日历缺少区间：%s ~ %s" % (start, end))
+    return pd.Timestamp(df.iloc[0]["cal_date"]).strftime("%Y%m%d")
+
+
+def validate_tushare_permissions(client, conn, trade_date):
+    ref = pd.Timestamp(trade_date)
+    week_start = (ref - pd.Timedelta(days=ref.weekday())).strftime("%Y%m%d")
+    week_end = (ref + pd.Timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
+    week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
+    try:
+        client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week")
+    except Exception as exc:
+        if any(word in str(exc) for word in ("权限", "积分")):
+            raise RuntimeError("每日更新需要 Tushare stk_weekly_monthly 接口权限，用于刷新当前周/月线；请确认账号积分和接口权限") from exc
+        raise
+
+
+def update_klines(client, conn, dates):
+    total = 0
+    for trade_date in dates:
+        daily = normalize_kline(client.call("daily", trade_date=trade_date), "daily")
+        if daily.empty:
+            raise RuntimeError("Tushare 个股日线在 %s 返回为空，可能尚未发布" % trade_date)
+        total += upsert_df(conn, "stock_daily", KLINE_COLS, daily, ("ts_code", "trade_date"))
+
+        weekly = normalize_kline(client.call("weekly", trade_date=trade_date), "weekly")
+        total += upsert_df(conn, "stock_weekly", KLINE_COLS, weekly, ("ts_code", "trade_date"))
+        monthly = normalize_kline(client.call("monthly", trade_date=trade_date), "monthly")
+        total += upsert_df(conn, "stock_monthly", KLINE_COLS, monthly, ("ts_code", "trade_date"))
+
+        ref = pd.Timestamp(trade_date)
+        week_start = (ref - pd.Timedelta(days=ref.weekday())).strftime("%Y%m%d")
+        week_end = (ref + pd.Timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
+        week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
+        week_snapshot = normalize_kline(client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week"), "weekly", snapshot=True)
+        if week_snapshot.empty:
+            raise RuntimeError("Tushare 周线快照在 %s 返回为空" % week_end_trade_date)
+        total += upsert_df(conn, "stock_weekly", KLINE_COLS, week_snapshot, ("ts_code", "trade_date"))
+        month_start = ref.replace(day=1).strftime("%Y%m%d")
+        month_end = (ref + pd.offsets.MonthEnd(0)).strftime("%Y%m%d")
+        month_end_trade_date = period_end_trade_date(conn, month_start, month_end)
+        month_snapshot = normalize_kline(client.call("stk_weekly_monthly", start_date=month_start, end_date=month_end_trade_date, freq="month"), "monthly", snapshot=True)
+        if month_snapshot.empty:
+            raise RuntimeError("Tushare 月线快照在 %s 返回为空" % month_end_trade_date)
+        total += upsert_df(conn, "stock_monthly", KLINE_COLS, month_snapshot, ("ts_code", "trade_date"))
+
+        ths = normalize_sector_daily(client.call("ths_daily", trade_date=trade_date), "ths")
+        if ths.empty:
+            raise RuntimeError("Tushare 同花顺板块日线在 %s 返回为空" % trade_date)
+        total += upsert_df(conn, "sector_daily", SECTOR_DAILY_COLS, ths, ("ts_code", "trade_date"))
+        sw = normalize_sector_daily(client.call("sw_daily", trade_date=trade_date), "sw")
+        if sw.empty:
+            raise RuntimeError("Tushare 申万板块日线在 %s 返回为空" % trade_date)
+        total += upsert_df(conn, "sector_daily", SECTOR_DAILY_COLS, sw, ("ts_code", "trade_date"))
+        logging.info("K线更新 %s：daily=%d weekly=%d monthly=%d ths=%d sw=%d", trade_date, len(daily), len(weekly), len(monthly), len(ths), len(sw))
+
+    start = min(dates)
+    for ts_code in INDEX_CONFIG:
+        for period in ("daily", "weekly", "monthly"):
+            df = client.call("index_%s" % period, ts_code=ts_code, start_date=start, end_date=max(dates))
+            normalized = normalize_kline(df, period, index=True)
+            if period == "daily":
+                if normalized.empty:
+                    raise RuntimeError("Tushare 指数日线 %s 在 %s ~ %s 返回为空" % (ts_code, start, max(dates)))
+                returned_dates = {pd.Timestamp(value).strftime("%Y%m%d") for value in normalized["trade_date"]}
+                missing_dates = sorted(set(dates) - returned_dates)
+                if missing_dates:
+                    raise RuntimeError("Tushare 指数日线 %s 缺少日期：%s" % (ts_code, ", ".join(missing_dates)))
+            total += upsert_df(conn, "index_%s" % period, KLINE_COLS, normalized, ("ts_code", "trade_date"))
+            logging.info("指数更新 %s %s：%d", ts_code, period, len(normalized))
+    return total
+
+
+def update_sector_members(client, conn, sectors, limit=0):
+    conn.begin()
+    try:
+        total = _update_sector_members(client, conn, sectors, limit)
+        conn.commit()
+        return total
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _update_sector_members(client, conn, sectors, limit=0):
+    snapshot = date.today()
+    total = 0
+    ths_catalog = sectors.loc[sectors["source"] == "ths"]
+    sw_catalog = sectors.loc[sectors["source"] == "sw"]
+    if limit:
+        ths_catalog = ths_catalog.head(limit)
+        sw_catalog = sw_catalog.head(limit)
+    ths_codes = ths_catalog["ts_code"].astype(str).tolist()
+    for idx, sector_code in enumerate(ths_codes, 1):
+        df = client.call("ths_member", ts_code=sector_code, interval=0.31)
+        if df.empty:
+            continue
+        out = pd.DataFrame({
+            "sector_code": sector_code,
+            "ts_code": df.get("con_code", pd.Series(dtype="object")),
+            "member_name": df.get("con_name", pd.Series(dtype="object")),
+            "in_date": as_date(df["in_date"].astype(str)) if "in_date" in df else pd.NaT,
+            "out_date": as_date(df["out_date"].astype(str)) if "out_date" in df else pd.NaT,
+            "is_new": df.get("is_new", pd.Series("Y", index=df.index)),
+            "level": "THS",
+            "source": "ths",
+            "snapshot_date": snapshot,
+        })
+        out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
+        total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
+        if idx % 50 == 0 or idx == len(ths_codes):
+            logging.info("同花顺成分股进度 %d/%d", idx, len(ths_codes))
+
+    sw_rows = sw_catalog.itertuples(index=False)
+    for idx, row in enumerate(sw_rows, 1):
+        sector_code = str(row.ts_code)
+        level = str(row.level)
+        param = {"L1": "l1_code", "L2": "l2_code", "L3": "l3_code"}.get(level)
+        if not param:
+            continue
+        df = client.call("index_member_all", interval=0.4, **{param: sector_code, "is_new": "Y"})
+        if df.empty:
+            continue
+        df = df[df[param].astype(str) == sector_code].copy()
+        out = pd.DataFrame({
+            "sector_code": sector_code,
+            "ts_code": df["ts_code"],
+            "member_name": df["name"],
+            "in_date": as_date(df["in_date"].astype(str)),
+            "out_date": as_date(df["out_date"].astype(str)),
+            "is_new": df["is_new"],
+            "level": level,
+            "l1_code": df.get("l1_code"),
+            "l2_code": df.get("l2_code"),
+            "l3_code": df.get("l3_code"),
+            "source": "sw",
+            "snapshot_date": snapshot,
+        })
+        out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
+        total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
+        logging.info("申万成分股进度 %d/%d", idx, len(sw_catalog))
+    logging.info("成分股快照更新完成：snapshot=%s rows=%d", snapshot, total)
+    return total
+
+
+def fetch_daily_indicators(client, dates):
+    frames = []
+    for trade_date in dates:
+        df = client.call("daily_basic", trade_date=trade_date, fields=DAILY_BASIC_FIELDS)
+        if df.empty:
+            raise RuntimeError("Tushare 每日指标在 %s 尚未发布或返回为空" % trade_date)
+        frames.append(df)
+    incoming = pd.concat(frames, ignore_index=True)
+    incoming["trade_date"] = incoming["trade_date"].astype(str)
+    return incoming.reindex(columns=DAILY_INDICATOR_COLS).drop_duplicates(["ts_code", "trade_date"], keep="last")
+
+
+def merge_daily_indicators(incoming, root):
+    stock_root = root / "stock_data"
+    paths = {}
+    for path in stock_root.rglob("*_daily_indicators.csv"):
+        paths[path.name.split("_daily_indicators.csv", 1)[0]] = path
+    daily_paths = {}
+    for path in stock_root.rglob("*_daily.csv"):
+        daily_paths[path.name.split("_daily.csv", 1)[0]] = path
+
+    updated = 0
+    for code, group in incoming.groupby("ts_code", sort=False):
+        code6 = str(code).split(".")[0]
+        path = paths.get(code6)
+        if path is None:
+            daily_path = daily_paths.get(code6)
+            if daily_path is None:
+                continue
+            path = daily_path.with_name(code6 + "_daily_indicators.csv")
+        existing = None
+        if path.exists():
+            existing = pd.read_csv(path, encoding=CSV_ENCODING, dtype={"trade_date": str})
+        merged = group.copy()
+        if existing is not None and not existing.empty:
+            merged = pd.concat([existing, group], ignore_index=True)
+        merged["trade_date"] = merged["trade_date"].astype(str)
+        merged = merged.drop_duplicates("trade_date", keep="last").sort_values("trade_date")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(path.name + ".tmp")
+        merged.to_csv(temp, index=False, encoding=CSV_ENCODING)
+        os.replace(temp, path)
+        updated += 1
+    logging.info("每日指标更新完成：files=%d", updated)
+    return updated
+
+
+def trading_dates(conn, today, lookback_days):
+    latest = db.latest_trade_date("stock_daily")
+    if latest is None:
+        raise RuntimeError("MariaDB stock_daily 为空，请先完成初始数据导入")
+    start = max(today - timedelta(days=lookback_days), pd.Timestamp(latest).date() - timedelta(days=10))
+    calendar = db.query_df(
+        "SELECT cal_date FROM trade_calendar WHERE exchange=%s AND is_open=1 AND cal_date BETWEEN %s AND %s ORDER BY cal_date",
+        ("SSE", start, today),
+    )
+    dates = [pd.Timestamp(value).strftime("%Y%m%d") for value in calendar["cal_date"].tolist()]
+    if not dates:
+        raise RuntimeError("没有需要更新的交易日")
+    return dates, pd.Timestamp(latest).strftime("%Y-%m-%d")
+
+
+def setup_logging(root):
+    meta = root / "_meta"
+    meta.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    stream = logging.StreamHandler(sys.stdout)
+    stream.setFormatter(formatter)
+    file_handler = RotatingFileHandler(meta / "fupan_daily_update.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+    file_handler.setFormatter(formatter)
+    logger.handlers[:] = [stream, file_handler]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lookback-days", type=int, default=10)
+    parser.add_argument("--years", type=float, default=10.0)
+    parser.add_argument("--limit", type=int, default=0)
+    args = parser.parse_args()
+    if args.lookback_days < 1:
+        parser.error("--lookback-days 必须大于 0")
+    if args.years <= 0:
+        parser.error("--years 必须大于 0")
+    if args.limit < 0:
+        parser.error("--limit 不能小于 0")
+
+    root = data_root()
+    root.mkdir(parents=True, exist_ok=True)
+    setup_logging(root)
+    status_path = root / "_meta" / "fupan_daily_update_status.json"
+    started = time.monotonic()
+    status = {"ok": False, "started_at": datetime.now().isoformat(timespec="seconds")}
+    lock = FileLock(str(root / "_meta" / "fupan_daily_update.lock"))
+    owns_lock = False
+    try:
+        with lock.acquire(timeout=1):
+            owns_lock = True
+            if not db.mysql_enabled():
+                raise RuntimeError("FUPAN_DATA_SOURCE 不是 mysql")
+            today = date.today()
+            client = TushareClient()
+            conn = db.connection()
+            status["previous_stock_date"] = None
+            dates, previous = trading_dates(conn, today, args.lookback_days)
+            status.update(previous_stock_date=previous, trade_dates=dates)
+            logging.info("每日更新开始：%s ~ %s", dates[0], dates[-1])
+            validate_tushare_permissions(client, conn, dates[-1])
+
+            status["reference_rows"] = update_calendar_and_security(client, conn, today)
+            sectors, status["sector_rows"] = update_sector_catalog(client, conn)
+            status["kline_rows"] = update_klines(client, conn, dates)
+            indicators = fetch_daily_indicators(client, dates)
+            status["member_rows"] = update_sector_members(client, conn, sectors, args.limit)
+
+            import subprocess
+            command = [sys.executable, str(HERE / "sync_mysql_data.py"), "--force", "--skip-build"]
+            if args.limit:
+                command += ["--limit", str(args.limit)]
+            logging.info("导出 MariaDB 数据到本地")
+            child_env = os.environ.copy()
+            child_env["FUPAN_SYNC_LOCK_HELD"] = "1"
+            subprocess.run(command, cwd=str(HERE), env=child_env, check=True)
+            status["indicator_files"] = merge_daily_indicators(indicators, root)
+
+            logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")
+            build_artifacts(root, args.years, args.limit)
+            missing = [str(path) for path in required_artifacts() if not path.exists()]
+            if missing:
+                raise RuntimeError("构建后缺少产物：%s" % ", ".join(missing))
+            health = db.health()
+            write_sync_manifest(root / "_meta" / "fupan_mysql_sync.json", {
+                "builder_version": BUILDER_VERSION,
+                "stock_last_date": health.get("stock_last_date"),
+                "sector_last_date": health.get("sector_last_date"),
+                "member_last_date": health.get("member_last_date"),
+                "index_last_date": health.get("index_last_date"),
+                "years": args.years,
+                "limit": args.limit,
+            })
+            status["stock_last_date"] = health.get("stock_last_date")
+            status["sector_last_date"] = health.get("sector_last_date")
+            status["member_last_date"] = health.get("member_last_date")
+            status["index_last_date"] = health.get("index_last_date")
+            status["ok"] = True
+            logging.info("每日更新和全部参数计算完成")
+    except Timeout:
+        logging.error("已有每日更新任务正在运行，本次退出")
+        status["error"] = "another update is running"
+        return 2
+    except Exception as exc:
+        logging.error("每日更新失败：%s", exc)
+        logging.debug(traceback.format_exc())
+        status["error"] = str(exc)
+        return 1
+    finally:
+        if owns_lock:
+            status["finished_at"] = datetime.now().isoformat(timespec="seconds")
+            status["elapsed_seconds"] = round(time.monotonic() - started, 1)
+            temp = status_path.with_name(status_path.name + ".tmp")
+            temp.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temp, status_path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

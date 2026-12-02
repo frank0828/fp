@@ -246,11 +246,17 @@ def health() -> dict:
         "(SELECT COUNT(*) FROM sector_daily) AS sector_daily, "
         "(SELECT COUNT(*) FROM sector_member) AS sector_member, "
         "(SELECT MAX(trade_date) FROM stock_daily) AS stock_last_date, "
-        "(SELECT MAX(trade_date) FROM sector_daily) AS sector_last_date"
+        "(SELECT MAX(trade_date) FROM sector_daily) AS sector_last_date, "
+        "(SELECT MAX(snapshot_date) FROM sector_member) AS member_last_date, "
+        "(SELECT MAX(trade_date) FROM index_daily) AS index_last_date"
     )
     row = df.iloc[0].to_dict() if not df.empty else {}
     if row.get("stock_last_date") is not None:
         row["stock_last_date"] = pd.Timestamp(row["stock_last_date"]).strftime("%Y-%m-%d")
     if row.get("sector_last_date") is not None:
         row["sector_last_date"] = pd.Timestamp(row["sector_last_date"]).strftime("%Y-%m-%d")
+    if row.get("member_last_date") is not None:
+        row["member_last_date"] = pd.Timestamp(row["member_last_date"]).strftime("%Y-%m-%d")
+    if row.get("index_last_date") is not None:
+        row["index_last_date"] = pd.Timestamp(row["index_last_date"]).strftime("%Y-%m-%d")
     return row

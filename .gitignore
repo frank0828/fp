@@ -5,6 +5,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.log
+*.download
 data/
 fupan_platform/jrsds_xuangu/snapshot.js
 fupan_platform/jrsds_xuangu/sectors.js
