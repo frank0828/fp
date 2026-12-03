@@ -29,6 +29,9 @@ INDEX_NAMES = {
     "399006.SZ": ("399006", "创业板指"),
 }
 SW_MAP_DATE = "20260319"
+# 退出码：3 表示每日更新正在跑、拿不到锁；启动脚本据此给出可操作的提示。
+LOCK_BUSY_EXIT = 3
+MYSQL_DISABLED_EXIT = 4
 
 
 def chunks(values, size=200):
@@ -487,8 +490,8 @@ def main():
     args = parser.parse_args()
 
     if not db.mysql_enabled():
-        print("FUPAN_DATA_SOURCE 不是 mysql，跳过数据库同步。")
-        return 1
+        print("FUPAN_DATA_SOURCE 不是 mysql，跳过数据库同步。", file=sys.stderr, flush=True)
+        return MYSQL_DISABLED_EXIT
     if args.limit < 0:
         parser.error("--limit 不能小于 0")
     if args.years <= 0:
@@ -498,12 +501,23 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     if os.environ.get("FUPAN_SYNC_LOCK_HELD") == "1":
         return sync_from_mysql(root, args)
+    # 锁覆盖整个同步过程：原先 acquire 后放在 with 里 return，退出 with 即释放，
+    # 等于只做了 1 秒探测，同步期间每日更新仍可并发写入。
     lock = FileLock(str(root / "_meta" / "fupan_daily_update.lock"))
     try:
-        with lock.acquire(timeout=1):
-            return sync_from_mysql(root, args)
-    except Timeout as exc:
-        raise RuntimeError("每日更新正在运行，请完成后再执行数据库同步") from exc
+        lock.acquire(timeout=1)
+    except Timeout:
+        print(
+            "每日更新（daily_update.py）正在运行，本次跳过数据库同步。\n"
+            "请等它跑完，或先结束那个 python 进程，再启动平台。",
+            file=sys.stderr,
+            flush=True,
+        )
+        return LOCK_BUSY_EXIT
+    try:
+        return sync_from_mysql(root, args)
+    finally:
+        lock.release()
 
 
 def sync_from_mysql(root: Path, args):
