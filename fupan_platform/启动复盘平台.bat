@@ -59,8 +59,8 @@ echo [2/3] Starting strategy API on 127.0.0.1:5100
 start "fupan-pyapi" cmd /k ""%PY%" -m pyapi --port 5100"
 timeout /t 12 >nul
 
-echo [3/3] Starting web portal on http://127.0.0.1:8800
-node "fupan\server.js" 8800
+echo [3/3] Starting web portal on http://127.0.0.1:1239
+node "fupan\server.js" 1239
 
 echo.
 echo Web portal stopped. Close the strategy API window manually if it is still running.

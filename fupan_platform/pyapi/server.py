@@ -16,8 +16,8 @@ from .services.scan import Busy
 
 APP_VERSION = '1.0'
 DATA_ROOT = os.path.join(EXTERNAL_DATA_ROOT, 'stock_data')
-# 前端页面由 fupan/server.js 提供（默认 8800）；本服务只出 JSON，根路径只给导航页
-WEB_URL = os.environ.get('FUPAN_WEB', 'http://127.0.0.1:8800').rstrip('/')
+# 前端页面由 fupan/server.js 提供（默认 1239）；本服务只出 JSON，根路径只给导航页
+WEB_URL = os.environ.get('FUPAN_WEB', 'http://127.0.0.1:1239').rstrip('/')
 
 app = Flask(__name__)
 app.config['JSON_AS_ASCII'] = False
@@ -54,7 +54,7 @@ def body():
 
 # ---------- 根路径：本服务只出 JSON，这里给一个到前端的导航页 ----------
 # 直接打开 http://127.0.0.1:5100 的人看到 404 会以为服务坏了，因此这里返回说明页：
-# 探测 8800 是否在线，在线就自动跳转，离线就提示怎么启动。
+# 探测 1239 是否在线，在线就自动跳转，离线就提示怎么启动。
 INDEX_HTML = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -105,7 +105,7 @@ INDEX_HTML = """<!doctype html>
   }).catch(function () {
     probe.className = 'box bad';
     probe.innerHTML = '前端未启动。请在 fupan_platform 目录双击 <code>启动复盘平台.bat</code>，'
-      + '或单独执行 <code>node fupan/server.js 8800</code>。<br>'
+      + '或单独执行 <code>node fupan/server.js 1239</code>。<br>'
       + '<button onclick="location.reload()">重新检测</button>';
   });
 </script>
@@ -115,7 +115,7 @@ INDEX_HTML = """<!doctype html>
 
 @app.get('/')
 def index():
-    """根路径导航页：告诉访问者界面在 8800，而不是返回 404。"""
+    """根路径导航页：告诉访问者界面在 1239，而不是返回 404。"""
     html = INDEX_HTML.replace('__WEB__', WEB_URL)
     return Response(html, mimetype='text/html')
 

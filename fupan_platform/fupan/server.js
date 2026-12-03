@@ -9,7 +9,7 @@ const ROOT = __dirname;
 const PACKAGE_ROOT = path.resolve(ROOT, '..', '..');
 const DATA = process.env.FUPAN_DATA_ROOT || path.resolve(PACKAGE_ROOT, '..', 'data');
 const XUANGU = path.resolve(ROOT, '..', 'jrsds_xuangu');
-const PORT = Number(process.argv[2] || 8800);
+const PORT = Number(process.argv[2] || 1239);
 
 // Python 策略服务（pyapi）：目标硬编码，禁止由请求参数决定上游 host
 const PY = String(process.env.FUPAN_PY || 'http://127.0.0.1:5100').replace(/\/+$/, '');
