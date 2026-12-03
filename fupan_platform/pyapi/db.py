@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -20,6 +21,12 @@ KLINE_TABLES = {
 }
 
 _local = threading.local()
+
+# 连接自愈：每日更新会持有一个连接两小时以上，MariaDB 的 wait_timeout 或中间的
+# NAT/防火墙会把它偷偷断开，表现为 (2006, 'MySQL server has gone away') 或
+# SSLEOFError: EOF occurred in violation of protocol。
+_IDLE_PING_SECONDS = 30.0
+_DISCONNECT_CODES = {2006, 2013, 2055}
 
 
 def data_source() -> str:
@@ -58,16 +65,65 @@ def connection():
     if conn is None or not conn.open:
         conn = _connect()
         _local.conn = conn
+        _local.last_used = 0.0
+    return _guard(conn)
+
+
+def is_disconnect_error(exc) -> bool:
+    """判断异常是否属于“连接已被服务端断开”，值得重连重试一次。"""
+    args = getattr(exc, "args", ())
+    if args and args[0] in _DISCONNECT_CODES:
+        return True
+    text = str(exc).lower()
+    if "gone away" in text or "lost connection" in text:
+        return True
+    return "ssl" in text and "eof" in text
+
+
+def reset():
+    """丢弃当前线程的连接，下次取用时重新建立。"""
+    conn = getattr(_local, "conn", None)
+    _local.conn = None
+    _local.last_used = 0.0
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _guard(conn):
+    """空闲久了先探活；服务端已断开就由 pymysql 原地重连。
+
+    只在空闲超过 _IDLE_PING_SECONDS 时才 ping，密集查询不会多出往返开销。
+    """
+    now = time.monotonic()
+    if now - getattr(_local, "last_used", 0.0) > _IDLE_PING_SECONDS:
+        try:
+            conn.ping(reconnect=True)
+        except Exception:
+            reset()
+            conn = _connect()
+            _local.conn = conn
+    _local.last_used = now
     return conn
 
 
 def query_df(sql: str, params=None) -> pd.DataFrame:
-    conn = connection()
-    with conn.cursor() as cur:
-        cur.execute(sql, params or ())
-        rows = cur.fetchall()
-        columns = [item[0] for item in cur.description] if cur.description else []
-    return pd.DataFrame(rows, columns=columns)
+    for attempt in (0, 1):
+        conn = connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params or ())
+                rows = cur.fetchall()
+                columns = [item[0] for item in cur.description] if cur.description else []
+            return pd.DataFrame(rows, columns=columns)
+        except Exception as exc:
+            # 查询发出瞬间发现连接已断：丢掉旧连接再试一次，而不是让整轮更新失败。
+            if attempt or not is_disconnect_error(exc):
+                raise
+            reset()
+    return pd.DataFrame()
 
 
 def _date_value(value) -> str:

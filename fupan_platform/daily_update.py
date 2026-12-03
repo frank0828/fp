@@ -140,10 +140,20 @@ def upsert_df(conn, table, columns, df, key_cols, commit=True):
     updates = ", ".join("`%s`=VALUES(`%s`)" % (col, col) for col in columns if col not in key_cols)
     sql = "INSERT INTO `%s` (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s" % (table, names, placeholders, updates)
     rows = list(out.itertuples(index=False, name=None))
-    with conn.cursor() as cur:
-        cur.executemany(sql, rows)
-    if commit:
-        conn.commit()
+    for attempt in (0, 1):
+        # conn 参数是历史遗留：统一取 db 的连接，空闲过久会先探活再重连。
+        live = db.connection()
+        try:
+            with live.cursor() as cur:
+                cur.executemany(sql, rows)
+            if commit:
+                live.commit()
+            return len(rows)
+        except Exception as exc:
+            # 长时间写入期间连接被服务端断开（2006/SSLEOFError）时重连重试一次。
+            if attempt or not db.is_disconnect_error(exc):
+                raise
+            db.reset()
     return len(rows)
 
 
