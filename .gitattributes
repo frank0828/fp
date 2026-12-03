@@ -1,0 +1,7 @@
+# Windows batch files must always be checked out with CRLF line endings.
+# An LF-only .bat makes cmd lose track of line boundaries: leading characters of
+# a line get swallowed and the remains of a UTF-8 Chinese comment end up being
+# executed as a command (seen as "'PAN_PYTHON' is not recognized" and
+# "'x' is not recognized" on machines where core.autocrlf is false).
+*.bat text eol=crlf
+*.cmd text eol=crlf
