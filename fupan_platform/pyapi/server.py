@@ -8,7 +8,7 @@ import argparse
 import os
 import sys
 
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 
 from . import bootstrap, EXTERNAL_DATA_ROOT, db
 from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu
@@ -16,6 +16,8 @@ from .services.scan import Busy
 
 APP_VERSION = '1.0'
 DATA_ROOT = os.path.join(EXTERNAL_DATA_ROOT, 'stock_data')
+# 前端页面由 fupan/server.js 提供（默认 8800）；本服务只出 JSON，根路径只给导航页
+WEB_URL = os.environ.get('FUPAN_WEB', 'http://127.0.0.1:8800').rstrip('/')
 
 app = Flask(__name__)
 app.config['JSON_AS_ASCII'] = False
@@ -48,6 +50,86 @@ def arg(name, default=None):
 
 def body():
     return request.get_json(silent=True) or {}
+
+
+# ---------- 根路径：本服务只出 JSON，这里给一个到前端的导航页 ----------
+# 直接打开 http://127.0.0.1:5100 的人看到 404 会以为服务坏了，因此这里返回说明页：
+# 探测 8800 是否在线，在线就自动跳转，离线就提示怎么启动。
+INDEX_HTML = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>复盘平台 · 策略 API</title>
+<style>
+  body{margin:0;padding:40px 24px;background:#0f1420;color:#d6dee9;
+       font:14px/1.7 "Microsoft YaHei",system-ui,sans-serif}
+  main{max-width:760px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 6px;color:#e8f0fb}
+  h2{font-size:14px;margin:28px 0 8px;color:#8fa6c2;font-weight:600}
+  p{margin:8px 0}
+  code{background:#1b2436;padding:2px 6px;border-radius:4px;color:#9ecbff}
+  a{color:#5cb3ff}
+  .box{margin:18px 0;padding:14px 16px;border-radius:8px;background:#161f30;border:1px solid #24334a}
+  .ok{border-color:#2c5f45;background:#12271d;color:#7ee0a8}
+  .bad{border-color:#6b3232;background:#2a1616;color:#ffb4b4}
+  ul{margin:6px 0 0;padding-left:20px}
+  li{margin:3px 0;color:#a9bacd}
+  button{margin-top:10px;padding:8px 18px;border:0;border-radius:6px;background:#2f7cf6;
+         color:#fff;font-size:14px;cursor:pointer}
+</style></head>
+<body><main>
+<h1>复盘平台 · 策略 API</h1>
+<p>这是 <code>127.0.0.1:5100</code>，只输出 JSON，<strong>没有页面</strong>；之前的 404 属正常。</p>
+<p>界面请访问：<a href="__WEB__">__WEB__</a></p>
+<div class="box" id="probe">正在检测前端服务 __WEB__ …</div>
+<h2>健康检查</h2>
+<ul><li><code>GET /health</code> 版本、数据源、MySQL 状态</li></ul>
+<h2>选股 / 行情</h2>
+<ul>
+  <li><code>GET /api/snapshot/meta</code> · <code>GET /api/snapshot?date=</code> 历史截面</li>
+  <li><code>GET /techsel/*</code> · <code>/northsel/*</code> · <code>/starsky/*</code> 选股任务</li>
+  <li><code>GET /pattern/*</code> · <code>/yinyangpu/*</code> · <code>/bkhot/*</code></li>
+  <li><code>GET /rt/daily</code> · <code>GET /rt/bars?code=</code> 实时日线</li>
+</ul>
+<h2>预警 / 统计</h2>
+<ul>
+  <li><code>/alert/*</code> 预警中心 · <code>/spirit/*</code> 短线精灵</li>
+  <li><code>/profile?code=&amp;date=</code> 四度空间 · <code>/interval/*</code> 区间排名</li>
+</ul>
+</main>
+<script>
+  var probe = document.getElementById('probe');
+  fetch('__WEB__/api/meta', { method: 'GET' }).then(function (r) {
+    probe.className = 'box ok';
+    probe.innerHTML = '前端在线：<a href="__WEB__">__WEB__</a>　1.5 秒后自动跳转…';
+    setTimeout(function () { location.href = '__WEB__'; }, 1500);
+  }).catch(function () {
+    probe.className = 'box bad';
+    probe.innerHTML = '前端未启动。请在 fupan_platform 目录双击 <code>启动复盘平台.bat</code>，'
+      + '或单独执行 <code>node fupan/server.js 8800</code>。<br>'
+      + '<button onclick="location.reload()">重新检测</button>';
+  });
+</script>
+</body></html>
+"""
+
+
+@app.get('/')
+def index():
+    """根路径导航页：告诉访问者界面在 8800，而不是返回 404。"""
+    html = INDEX_HTML.replace('__WEB__', WEB_URL)
+    return Response(html, mimetype='text/html')
+
+
+@app.get('/favicon.ico')
+def favicon():
+    """浏览器默认会请求图标，直接 204 避免日志里刷 404。"""
+    return Response(status=204)
+
+
+@app.errorhandler(404)
+def not_found(err):
+    """接口路径写错时返回 JSON（默认 HTML 404 对调用方不友好）。"""
+    return jsonify({'ok': False, 'error': '没有该接口：%s' % request.path, 'index': '/'}), 404
 
 
 # ---------- 健康检查 ----------
