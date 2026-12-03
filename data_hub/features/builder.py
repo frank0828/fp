@@ -52,7 +52,9 @@ def build_one(folder, force: bool = False, extended: bool = True) -> dict:
     folder = Path(folder)
     csv_path = P.resolve_daily_csv(folder)
     if csv_path is None:
-        return {'code': folder.name, 'ok': False, 'skip': False, 'rows': 0,
+        # 目录存在但还没采集到日线（新股/退市/停牌未建档）：无数据可算，按跳过处理，
+        # 不能算失败，否则少量脏目录会让整批构建中途失败。
+        return {'code': folder.name, 'ok': True, 'skip': True, 'rows': 0,
                 'elapsed': time.perf_counter() - t0, 'err': 'no_daily_csv'}
 
     code6 = P.normalize_code(csv_path.name.split('_')[0])

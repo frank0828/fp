@@ -248,6 +248,27 @@ def run_builder(script: str, args, env):
     subprocess.run(command, cwd=str(HERE / "jrsds_xuangu"), env=env, check=True)
 
 
+# 允许少量个股因脏数据/空 CSV 失败，超过阈值才中断整轮构建
+BUILD_FAIL_TOLERANCE = 0.01
+BUILD_FAIL_MIN = 20
+
+
+def check_build_fail(name, result, total):
+    """个股级失败不直接中断整轮构建，否则少数脏数据会让面板/快照/推荐全部停更。"""
+    fail = int(result.get("fail") or 0)
+    if not fail:
+        return 0
+    total = int(total or 0) or fail
+    detail = "; ".join("%s(%s)" % (code, err) for code, err in (result.get("errors") or [])[:10])
+    limit = max(BUILD_FAIL_MIN, int(total * BUILD_FAIL_TOLERANCE))
+    if fail > limit:
+        raise RuntimeError(
+            "%s失败 %d/%d 只，超过容错阈值 %d：%s" % (name, fail, total, limit, detail)
+        )
+    print("[WARN] %s有 %d/%d 只失败（阈值 %d），已跳过并继续构建：%s" % (name, fail, total, limit, detail), flush=True)
+    return fail
+
+
 def build_artifacts(root: Path, years: float, limit: int):
     os.environ["FUPAN_DATA_ROOT"] = str(root)
     env = os.environ.copy()
@@ -260,11 +281,9 @@ def build_artifacts(root: Path, years: float, limit: int):
     stock_root = str(root / "stock_data")
     enrich_result = enrich_daily_all(root=stock_root, workers=8, verbose=True)
     feature_result = build_all(root=stock_root, workers=8, force=False)
-    if enrich_result.get("fail") or feature_result.get("fail"):
-        raise RuntimeError(
-            "计算产物存在失败项：日线增强失败 %s 只，特征计算失败 %s 只"
-            % (enrich_result.get("fail", 0), feature_result.get("fail", 0))
-        )
+    total = int(feature_result.get("total") or 0)
+    check_build_fail("日线增强", enrich_result, total)
+    check_build_fail("特征计算", feature_result, total)
 
     panel_args = ["--root", str(root), "--years", str(years)]
     if limit:
@@ -279,6 +298,7 @@ def build_artifacts(root: Path, years: float, limit: int):
     run_builder("jrsds_build_sectors.py", [], env)
     run_builder("jrsds_build_series.py", [], env)
     run_builder("jrsds_build_index_series.py", [], env)
+    return {"enrich": enrich_result, "feature": feature_result}
 
 
 def make_cache_key(health: dict, years: float, limit: int) -> str:

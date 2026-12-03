@@ -46,6 +46,14 @@ MEMBER_COLS = [
 THS_TYPES = {"N": "概念指数", "I": "行业指数", "S": "风格指数", "R": "地区指数", "TH": "城市指数"}
 THS_PREFIX = {"TH": "703"}
 THS_EXCLUDE = {"991001", "886088", "886097", "886103", "886104", "886106", "886107", "886109", "886110"}
+# Tushare 部分接口有“每日调用次数”上限（如 ths_member 10000 次/天），命中后重试毫无意义
+QUOTA_WORDS = ("次/天", "次每天", "每日调用", "当日调用", "今日调用", "每日次数")
+# 成分股采集连续失败达到该次数即停止该来源，保留已写入数据，次日续传
+MEMBER_FAILURE_LIMIT = 20
+
+
+class TushareQuotaExceeded(RuntimeError):
+    """Tushare 接口当日额度用尽（如 10000 次/天），需等次日额度刷新。"""
 
 
 class TushareClient:
@@ -68,6 +76,11 @@ class TushareClient:
                 message = str(exc)
                 if any(word in message for word in ("权限", "积分", "参数", "token", "Token")):
                     raise
+                # 每日额度用尽：等 65 秒再试 5 次也不可能恢复，直接抛出由调用方降级处理
+                if any(word in message for word in QUOTA_WORDS):
+                    raise TushareQuotaExceeded(
+                        "Tushare %s 当日调用额度已用尽（%s），需等次日额度刷新" % (api, message[:180])
+                    )
                 if any(word in message for word in ("频率", "限频", "每分钟", "最多访问", "200次/分钟", "429")):
                     logging.warning("Tushare %s 触发限流，65 秒后重试（%s/5）", api, attempt)
                     time.sleep(65)
@@ -200,7 +213,10 @@ def update_sector_catalog(client, conn):
     if not sw_frames:
         raise RuntimeError("Tushare 申万板块列表返回为空")
     sw = pd.concat(sw_frames, ignore_index=True).drop_duplicates("ts_code", keep="last")
-    sectors = pd.concat([ths.reindex(columns=SECTOR_COLS), sw.reindex(columns=SECTOR_COLS)], ignore_index=True)
+    # 同花顺/申万各自有整列缺失的字段（如 member_count、list_date），统一转 object 再 concat
+    ths_part = ths.reindex(columns=SECTOR_COLS).astype(object)
+    sw_part = sw.reindex(columns=SECTOR_COLS).astype(object)
+    sectors = pd.concat([ths_part, sw_part], ignore_index=True)
     sectors = sectors.drop_duplicates("ts_code", keep="last")
     count = upsert_df(conn, "sector", SECTOR_COLS, sectors, ("ts_code",))
     logging.info("板块列表更新完成：ths=%d sw=%d", len(ths), len(sw))
@@ -220,8 +236,8 @@ def period_end_trade_date(conn, start, end):
 
 def validate_tushare_permissions(client, conn, trade_date):
     ref = pd.Timestamp(trade_date)
-    week_start = (ref - pd.Timedelta(days=int(ref.weekday()))).strftime("%Y%m%d")
-    week_end = (ref + pd.Timedelta(days=int(6 - ref.weekday()))).strftime("%Y%m%d")
+    week_start = (ref - timedelta(days=ref.weekday())).strftime("%Y%m%d")
+    week_end = (ref + timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
     week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
     try:
         client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week")
@@ -272,8 +288,8 @@ def update_klines(client, conn, dates):
         total += upsert_df(conn, "stock_monthly", KLINE_COLS, monthly, ("ts_code", "trade_date"))
 
         ref = pd.Timestamp(trade_date)
-        week_start = (ref - pd.Timedelta(days=int(ref.weekday()))).strftime("%Y%m%d")
-        week_end = (ref + pd.Timedelta(days=int(6 - ref.weekday()))).strftime("%Y%m%d")
+        week_start = (ref - timedelta(days=ref.weekday())).strftime("%Y%m%d")
+        week_end = (ref + timedelta(days=6 - ref.weekday())).strftime("%Y%m%d")
         week_end_trade_date = period_end_trade_date(conn, week_start, week_end)
         week_snapshot = normalize_kline(client.call("stk_weekly_monthly", trade_date=week_end_trade_date, freq="week"), "weekly", snapshot=True)
         if week_snapshot.empty:
@@ -317,75 +333,171 @@ def update_klines(client, conn, dates):
     return total, effective
 
 
-def update_sector_members(client, conn, sectors, limit=0):
-    conn.begin()
-    try:
-        total = _update_sector_members(client, conn, sectors, limit)
-        conn.commit()
-        return total
-    except Exception:
-        conn.rollback()
-        raise
+def member_progress_path(root):
+    return root / "_meta" / "sector_member_progress.json"
 
 
-def _update_sector_members(client, conn, sectors, limit=0):
+def load_member_progress(root, snapshot):
+    """载入当日成分股快照进度；日期变了自动清零，相当于每天一份新快照。"""
+    path = member_progress_path(root)
+    data = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+    if str(data.get("snapshot_date", "")) != snapshot.isoformat():
+        data = {}
+    return {
+        "snapshot_date": snapshot.isoformat(),
+        "ths": set(data.get("ths") or ()),
+        "sw": set(data.get("sw") or ()),
+    }
+
+
+def save_member_progress(root, progress):
+    path = member_progress_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "snapshot_date": progress["snapshot_date"],
+        "ths": sorted(progress["ths"]),
+        "sw": sorted(progress["sw"]),
+    }
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def update_sector_members(client, conn, sectors, root, limit=0):
+    """刷新成分股快照，返回 (写入行数, 是否全部完成)。
+
+    Tushare ths_member / index_member_all 都有每日调用上限（如 10000 次/天），
+    额度用尽后重试不可能成功。因此这里按“尽力而为 + 断点续传”处理：
+    - 每个板块处理完就记入 _meta/sector_member_progress.json，每 50 个提交一次；
+      同日重跑只补未处理的板块，不重复消耗额度；
+    - 额度用尽或连续失败过多时只停该类板块的采集，保留已写入数据并返回完成=False，
+      由调用方继续后续导出/构建，而不是整次每日更新失败。
+    """
     snapshot = date.today()
-    total = 0
+    progress = load_member_progress(root, snapshot)
     ths_catalog = sectors.loc[sectors["source"] == "ths"]
     sw_catalog = sectors.loc[sectors["source"] == "sw"]
     if limit:
         ths_catalog = ths_catalog.head(limit)
         sw_catalog = sw_catalog.head(limit)
-    ths_codes = ths_catalog["ts_code"].astype(str).tolist()
-    for idx, sector_code in enumerate(ths_codes, 1):
-        df = client.call("ths_member", ts_code=sector_code, interval=0.31)
-        if df.empty:
-            continue
-        out = pd.DataFrame({
-            "sector_code": sector_code,
-            "ts_code": df.get("con_code", pd.Series(dtype="object")),
-            "member_name": df.get("con_name", pd.Series(dtype="object")),
-            "in_date": as_date(df["in_date"].astype(str)) if "in_date" in df else pd.NaT,
-            "out_date": as_date(df["out_date"].astype(str)) if "out_date" in df else pd.NaT,
-            "is_new": df.get("is_new", pd.Series("Y", index=df.index)),
-            "level": "THS",
-            "source": "ths",
-            "snapshot_date": snapshot,
-        })
-        out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
-        total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
-        if idx % 50 == 0 or idx == len(ths_codes):
-            logging.info("同花顺成分股进度 %d/%d", idx, len(ths_codes))
 
-    sw_rows = sw_catalog.itertuples(index=False)
-    for idx, row in enumerate(sw_rows, 1):
+    total = collect_ths_members(client, conn, ths_catalog, root, progress, snapshot)
+    total += collect_sw_members(client, conn, sw_catalog, root, progress, snapshot)
+
+    ths_codes = {str(code) for code in ths_catalog["ts_code"].tolist()}
+    sw_codes = {str(code) for code in sw_catalog["ts_code"].tolist()}
+    complete = ths_codes.issubset(progress["ths"]) and sw_codes.issubset(progress["sw"])
+    logging.info(
+        "成分股快照更新结束：snapshot=%s rows=%d 全部完成=%s（ths %d/%d，sw %d/%d）",
+        snapshot, total, "是" if complete else "否",
+        len(ths_codes & progress["ths"]), len(ths_codes), len(sw_codes & progress["sw"]), len(sw_codes),
+    )
+    return total, complete
+
+
+def collect_ths_members(client, conn, catalog, root, progress, snapshot):
+    codes = [str(code) for code in catalog["ts_code"].tolist()]
+    pending = [code for code in codes if code not in progress["ths"]]
+    if len(pending) < len(codes):
+        logging.info("同花顺成分股续传：当日已完成 %d/%d，本次需处理 %d 个", len(codes) - len(pending), len(codes), len(pending))
+    total = 0
+    failures = 0
+    for idx, sector_code in enumerate(pending, 1):
+        try:
+            df = client.call("ths_member", ts_code=sector_code, interval=0.31)
+        except TushareQuotaExceeded as exc:
+            logging.warning("Tushare ths_member 当日额度用尽，停止同花顺成分股采集，剩余 %d 个板块待次日续传：%s", len(pending) - idx + 1, exc)
+            break
+        except Exception as exc:
+            failures += 1
+            logging.warning("Tushare ths_member %s 采集失败（连续 %d 次）：%s", sector_code, failures, str(exc)[:150])
+            if failures >= MEMBER_FAILURE_LIMIT:
+                logging.warning("同花顺成分股连续失败 %d 次，停止采集，剩余板块待下次续传", failures)
+                break
+            continue
+        failures = 0
+        if not df.empty:
+            out = pd.DataFrame({
+                "sector_code": sector_code,
+                "ts_code": df.get("con_code", pd.Series(dtype="object")),
+                "member_name": df.get("con_name", pd.Series(dtype="object")),
+                "in_date": as_date(df["in_date"].astype(str)) if "in_date" in df else pd.NaT,
+                "out_date": as_date(df["out_date"].astype(str)) if "out_date" in df else pd.NaT,
+                "is_new": df.get("is_new", pd.Series("Y", index=df.index)),
+                "level": "THS",
+                "source": "ths",
+                "snapshot_date": snapshot,
+            })
+            out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
+            total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
+        progress["ths"].add(sector_code)
+        if idx % 50 == 0:
+            conn.commit()
+            save_member_progress(root, progress)
+            logging.info("同花顺成分股进度 %d/%d（当日累计 %d/%d）", idx, len(pending), len(progress["ths"]), len(codes))
+    conn.commit()
+    save_member_progress(root, progress)
+    return total
+
+
+def collect_sw_members(client, conn, catalog, root, progress, snapshot):
+    rows = list(catalog.itertuples(index=False))
+    pending = [row for row in rows if str(row.ts_code) not in progress["sw"]]
+    if len(pending) < len(rows):
+        logging.info("申万成分股续传：当日已完成 %d/%d，本次需处理 %d 个", len(rows) - len(pending), len(rows), len(pending))
+    total = 0
+    failures = 0
+    for idx, row in enumerate(pending, 1):
         sector_code = str(row.ts_code)
         level = str(row.level)
         param = {"L1": "l1_code", "L2": "l2_code", "L3": "l3_code"}.get(level)
         if not param:
+            progress["sw"].add(sector_code)
             continue
-        df = client.call("index_member_all", interval=0.4, **{param: sector_code, "is_new": "Y"})
-        if df.empty:
+        try:
+            df = client.call("index_member_all", interval=0.4, **{param: sector_code, "is_new": "Y"})
+        except TushareQuotaExceeded as exc:
+            logging.warning("Tushare index_member_all 当日额度用尽，停止申万成分股采集，剩余 %d 个板块待次日续传：%s", len(pending) - idx + 1, exc)
+            break
+        except Exception as exc:
+            failures += 1
+            logging.warning("Tushare index_member_all %s 采集失败（连续 %d 次）：%s", sector_code, failures, str(exc)[:150])
+            if failures >= MEMBER_FAILURE_LIMIT:
+                logging.warning("申万成分股连续失败 %d 次，停止采集，剩余板块待下次续传", failures)
+                break
             continue
-        df = df[df[param].astype(str) == sector_code].copy()
-        out = pd.DataFrame({
-            "sector_code": sector_code,
-            "ts_code": df["ts_code"],
-            "member_name": df["name"],
-            "in_date": as_date(df["in_date"].astype(str)),
-            "out_date": as_date(df["out_date"].astype(str)),
-            "is_new": df["is_new"],
-            "level": level,
-            "l1_code": df.get("l1_code"),
-            "l2_code": df.get("l2_code"),
-            "l3_code": df.get("l3_code"),
-            "source": "sw",
-            "snapshot_date": snapshot,
-        })
-        out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
-        total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
-        logging.info("申万成分股进度 %d/%d", idx, len(sw_catalog))
-    logging.info("成分股快照更新完成：snapshot=%s rows=%d", snapshot, total)
+        failures = 0
+        if not df.empty:
+            df = df[df[param].astype(str) == sector_code].copy()
+        if not df.empty:
+            out = pd.DataFrame({
+                "sector_code": sector_code,
+                "ts_code": df["ts_code"],
+                "member_name": df["name"],
+                "in_date": as_date(df["in_date"].astype(str)),
+                "out_date": as_date(df["out_date"].astype(str)),
+                "is_new": df["is_new"],
+                "level": level,
+                "l1_code": df.get("l1_code"),
+                "l2_code": df.get("l2_code"),
+                "l3_code": df.get("l3_code"),
+                "source": "sw",
+                "snapshot_date": snapshot,
+            })
+            out = out.reindex(columns=MEMBER_COLS).drop_duplicates(["sector_code", "ts_code", "snapshot_date"], keep="last")
+            total += upsert_df(conn, "sector_member", MEMBER_COLS, out, ("sector_code", "ts_code", "snapshot_date"), commit=False)
+        progress["sw"].add(sector_code)
+        if idx % 50 == 0:
+            conn.commit()
+            save_member_progress(root, progress)
+            logging.info("申万成分股进度 %d/%d（当日累计 %d/%d）", idx, len(pending), len(progress["sw"]), len(rows))
+    conn.commit()
+    save_member_progress(root, progress)
     return total
 
 
@@ -466,11 +578,41 @@ def setup_logging(root):
     logger.handlers[:] = [stream, file_handler]
 
 
+def finish_build(root, years, limit, status):
+    """重算全部本地产物并回写同步清单；抓取导出与“仅重算”续跑共用。"""
+    logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")
+    build_stats = build_artifacts(root, years, limit)
+    if build_stats:
+        status["build_fail"] = {
+            "enrich": int(build_stats.get("enrich", {}).get("fail") or 0),
+            "feature": int(build_stats.get("feature", {}).get("fail") or 0),
+        }
+    missing = [str(path) for path in required_artifacts() if not path.exists()]
+    if missing:
+        raise RuntimeError("构建后缺少产物：%s" % ", ".join(missing))
+    health = db.health()
+    write_sync_manifest(root / "_meta" / "fupan_mysql_sync.json", {
+        "builder_version": BUILDER_VERSION,
+        "stock_last_date": health.get("stock_last_date"),
+        "sector_last_date": health.get("sector_last_date"),
+        "member_last_date": health.get("member_last_date"),
+        "index_last_date": health.get("index_last_date"),
+        "years": years,
+        "limit": limit,
+    })
+    status["stock_last_date"] = health.get("stock_last_date")
+    status["sector_last_date"] = health.get("sector_last_date")
+    status["member_last_date"] = health.get("member_last_date")
+    status["index_last_date"] = health.get("index_last_date")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lookback-days", type=int, default=10)
     parser.add_argument("--years", type=float, default=10.0)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--skip-members", action="store_true", help="跳过成分股快照更新（Tushare 额度用尽时使用）")
+    parser.add_argument("--resume-from-build", action="store_true", help="跳过行情抓取/成分股/导出，直接用本地数据重算产物")
     args = parser.parse_args()
     if args.lookback_days < 1:
         parser.error("--lookback-days 必须大于 0")
@@ -492,6 +634,15 @@ def main():
             owns_lock = True
             if not db.mysql_enabled():
                 raise RuntimeError("FUPAN_DATA_SOURCE 不是 mysql")
+            if args.resume_from_build:
+                # 导出全量 CSV 是整轮最耗时的环节（本机实测 2 小时），抓取与导出已完成时
+                # 只重算本地产物，避免为了重跑构建再下载一次。
+                status["mode"] = "resume-build"
+                logging.info("跳过行情抓取、成分股与导出，直接用本地数据重算构建产物")
+                finish_build(root, args.years, args.limit, status)
+                status["ok"] = True
+                logging.info("构建产物重算完成")
+                return 0
             today = date.today()
             client = TushareClient()
             conn = db.connection()
@@ -516,7 +667,14 @@ def main():
             status["kline_rows"], dates = update_klines(client, conn, dates)
             status["trade_dates"] = dates
             indicators = fetch_daily_indicators(client, dates)
-            status["member_rows"] = update_sector_members(client, conn, sectors, args.limit)
+            if args.skip_members:
+                logging.warning("按参数跳过成分股快照更新，沿用已有快照")
+                status["member_rows"] = 0
+                status["member_complete"] = False
+            else:
+                status["member_rows"], status["member_complete"] = update_sector_members(client, conn, sectors, root, args.limit)
+                if not status["member_complete"]:
+                    logging.warning("成分股快照本次未全部刷新，沿用已有快照继续导出与构建；下次运行会自动续传")
 
             import subprocess
             command = [sys.executable, str(HERE / "sync_mysql_data.py"), "--force", "--skip-build"]
@@ -529,24 +687,7 @@ def main():
             status["indicator_files"] = merge_daily_indicators(indicators, root)
 
             logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")
-            build_artifacts(root, args.years, args.limit)
-            missing = [str(path) for path in required_artifacts() if not path.exists()]
-            if missing:
-                raise RuntimeError("构建后缺少产物：%s" % ", ".join(missing))
-            health = db.health()
-            write_sync_manifest(root / "_meta" / "fupan_mysql_sync.json", {
-                "builder_version": BUILDER_VERSION,
-                "stock_last_date": health.get("stock_last_date"),
-                "sector_last_date": health.get("sector_last_date"),
-                "member_last_date": health.get("member_last_date"),
-                "index_last_date": health.get("index_last_date"),
-                "years": args.years,
-                "limit": args.limit,
-            })
-            status["stock_last_date"] = health.get("stock_last_date")
-            status["sector_last_date"] = health.get("sector_last_date")
-            status["member_last_date"] = health.get("member_last_date")
-            status["index_last_date"] = health.get("index_last_date")
+            finish_build(root, args.years, args.limit, status)
             status["ok"] = True
             logging.info("每日更新和全部参数计算完成")
     except Timeout:

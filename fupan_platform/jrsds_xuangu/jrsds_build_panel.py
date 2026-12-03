@@ -482,21 +482,36 @@ def build_calendar(stock_root, days):
     截面里就会出现 2017 年那种只有几只股票的伪日期；而按统一日历对齐、停牌期
     向前填充，才能做到「每个交易日都有全部股票一行」，与旧 snapshot 的
     「每只股票一行、date 标记最后交易日」语义一致。
+
+    如果全市场最长的一只都没有 days 根（例如 MariaDB stock_daily 只同步了近 4 年，
+    而参数要 10 年），退化为「用最长的那只」，只告警不中断，避免面板/快照整批停更。
     """
     probe = None
+    longest = None
+    scanned = 0
     for d in sorted(os.listdir(stock_root)):
         p = os.path.join(stock_root, d, '日线', d.split('_')[0] + '_daily.csv')
-        if os.path.exists(p):
-            try:
-                ts = pd.read_csv(p, usecols=['timestamps'])['timestamps']
-            except Exception:
-                continue
-            if len(ts) >= days:
-                probe = ts
-                break
+        if not os.path.exists(p):
+            continue
+        try:
+            ts = pd.read_csv(p, usecols=['timestamps'])['timestamps']
+        except Exception:
+            continue
+        scanned += 1
+        if len(ts) >= days:
+            probe = ts
+            break
+        if longest is None or len(ts) > len(longest):
+            longest = ts
     if probe is None:
-        raise SystemExit('找不到足够长的日线作为交易日历基准')
+        probe = longest
+    if probe is None:
+        raise SystemExit('找不到任何日线 CSV 作为交易日历基准（已扫描 %d 个目录）' % scanned)
     cal = sorted(_to_dt(probe).dropna().unique().tolist())[-days:]
+    if len(cal) < days:
+        print('[warn] 全市场最长日线只有 %d 根（请求 %d 根），按可用长度构建面板；'
+              '请核实 MariaDB stock_daily 的历史范围或调小 --years'
+              % (len(cal), days), flush=True)
     return cal
 
 
