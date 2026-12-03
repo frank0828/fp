@@ -1,10 +1,16 @@
 @echo off
+chcp 65001 >nul
 setlocal
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
 pushd "%~dp0"
 
-rem ===== 1. 选择 Python 解释器 =====
-rem 探测逻辑抽到 _find_python.bat，两个启动脚本共用
-rem 优先级：FUPAN_PYTHON > 项目 .venv > PATH 中的 python > 常见 conda 路径
+rem Keep rem lines in this file ASCII only: under the GBK code page cmd
+rem mis-decodes UTF-8 comments, and any redirect sign left in a rem line
+rem is still treated as a redirect (that produced "'PAN_PYTHON' is not
+rem recognized" on a fresh machine). See _find_python.bat for details.
+
+echo [0/3] Locating Python and Node
 call "%~dp0_find_python.bat"
 if not defined PY (
     echo [ERROR] 未找到 Python 解释器。
@@ -14,7 +20,6 @@ if not defined PY (
     exit /b 1
 )
 
-rem ===== 2. 选择 Node =====
 set "NODE="
 for /f "delims=" %%P in ('where node 2^>nul') do (
     if not defined NODE set "NODE=%%P"
@@ -31,8 +36,21 @@ echo.
 
 echo [1/3] Syncing read-only market data from MariaDB
 "%PY%" sync_mysql_data.py --ensure
-if errorlevel 1 (
-    echo MariaDB sync failed. Check .env and database connectivity.
+set "SYNC_RC=%errorlevel%"
+if not "%SYNC_RC%"=="0" (
+    echo.
+    if "%SYNC_RC%"=="3" (
+        echo [WARN] 每日更新（daily_update.py）正在运行，占用了同步锁。
+        echo        等它跑完再启动平台；确认它已无需继续时，再结束那个 python 进程。
+    ) else (
+        if "%SYNC_RC%"=="4" (
+            echo [ERROR] 当前 FUPAN_DATA_SOURCE 不是 mysql，本地没有可用行情缓存。
+            echo         请检查 .env 里的数据库配置。
+        ) else (
+            echo [ERROR] MariaDB 同步失败，退出码 %SYNC_RC%。
+            echo         请检查 .env 的数据库配置、网络连通性以及数据库服务是否已启动。
+        )
+    )
     pause
     exit /b 1
 )
