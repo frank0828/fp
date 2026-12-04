@@ -477,16 +477,31 @@ def rt_bars():
     return call(rt.bars, arg('code', ''), arg('limit', 250))
 
 
+def _port_in_use(host, port):
+    """端口已被监听时返回 True，用于给出可读提示而不是 werkzeug 堆栈。"""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex((host, port)) == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description='复盘平台 · 策略服务')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=5100)
     args = parser.parse_args()
 
+    if _port_in_use(args.host, args.port):
+        print('[pyapi] 端口 %d 已被占用：策略服务可能已经在运行。' % args.port)
+        print('        如需重启，先结束占用该端口的进程：')
+        print('        netstat -ano | findstr :%d' % args.port)
+        return 1
+
     bootstrap()
     print('[pyapi] listening http://%s:%d' % (args.host, args.port))
     app.run(host=args.host, port=args.port, debug=False, threaded=True, use_reloader=False)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

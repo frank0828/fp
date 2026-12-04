@@ -1128,7 +1128,7 @@ try {
 }
 
 // ---------- 路由 ----------
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const p = decodeURIComponent(u.pathname);
 
@@ -1209,7 +1209,23 @@ http.createServer((req, res) => {
   const file = path.join(ROOT, p === '/' ? 'index.html' : p);
   if (!file.startsWith(ROOT)) { res.writeHead(403).end('forbidden'); return; }
   serveFile(req, res, file);
-}).listen(PORT, '127.0.0.1', () => {
+});
+
+// 端口被占用时给出可操作的提示，而不是甩出一屏 node 堆栈。
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error('');
+    console.error('端口 ' + PORT + ' 已被占用：门户可能已经在运行。');
+    console.error('  直接打开  http://127.0.0.1:' + PORT);
+    console.error('  如需重启，先结束占用该端口的进程：');
+    console.error('    netstat -ano | findstr :' + PORT);
+    process.exit(1);
+  }
+  console.error(err && err.stack ? err.stack : err);
+  process.exit(1);
+});
+
+server.listen(PORT, '127.0.0.1', () => {
   console.log('fupan platform  http://127.0.0.1:' + PORT);
   console.log('python        ' + PY_BIN);
   pyProbe().then(function (py) {

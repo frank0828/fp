@@ -55,8 +55,25 @@ if not "%SYNC_RC%"=="0" (
     exit /b 1
 )
 
+rem Reuse an already running instance instead of failing with EADDRINUSE.
+netstat -ano | findstr /c:":1239 " | findstr /i "LISTENING" >nul
+if not errorlevel 1 (
+    echo [INFO] 门户已在运行：http://127.0.0.1:1239
+    echo        无需重复启动。要重启请先关掉已有窗口，或结束占用 1239 的进程：
+    echo          netstat -ano ^| findstr :1239
+    start "" http://127.0.0.1:1239
+    popd
+    pause
+    exit /b 0
+)
+
 echo [2/3] Starting strategy API on 127.0.0.1:5100
-start "fupan-pyapi" cmd /k ""%PY%" -m pyapi --port 5100"
+netstat -ano | findstr /c:":5100 " | findstr /i "LISTENING" >nul
+if not errorlevel 1 (
+    echo [INFO] 策略 API 已在运行，沿用它。
+) else (
+    start "fupan-pyapi" cmd /k ""%PY%" -m pyapi --port 5100"
+)
 timeout /t 12 >nul
 
 echo [3/3] Starting web portal on http://127.0.0.1:1239
