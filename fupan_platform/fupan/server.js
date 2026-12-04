@@ -405,6 +405,166 @@ function handleRun(req, res) {
   });
 }
 
+// ---------- /api/job：每日更新定时任务（页面上设置 每日更新数据.bat 的运行时间） ----------
+// 分工：本进程只负责「到点 spawn」，真正的抓数/落盘逻辑仍在 每日更新数据.bat → daily_update.py。
+// 配置与最后一次运行结果落盘到 fupan/_daily_job.json，node 重启后依然生效。
+const JOB_STATE_FILE = path.join(ROOT, '_daily_job.json');
+const JOB_LOG_FILE = path.join(ROOT, '_daily_job.log');
+const JOB_CWD = path.resolve(ROOT, '..');
+const JOB_BAT = path.join(JOB_CWD, '每日更新数据.bat');
+const JOB_SCRIPT = path.join(JOB_CWD, 'daily_update.py');
+const JOB_MAX_LOG = 400;      // 内存保留的日志行数（完整日志写 _daily_job.log）
+const JOB_CATCHUP_MIN = 180;  // 错过时间点后 3 小时内补跑一次（休眠/开机晚的场景）
+
+let JOB = {
+  enabled: false, time: '17:30',
+  lastRunDate: '', lastStart: null, lastEnd: null, lastCode: null,
+  log: [], running: false, pid: 0,
+};
+
+function jPad(n) { return (n < 10 ? '0' : '') + n; }
+function jYmd(d) { return d.getFullYear() + '-' + jPad(d.getMonth() + 1) + '-' + jPad(d.getDate()); }
+function jHm(d) { return jPad(d.getHours()) + ':' + jPad(d.getMinutes()); }
+function jStamp(d) { return jYmd(d) + ' ' + jHm(d) + ':' + jPad(d.getSeconds()); }
+function jTimeOk(s) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || '')); }
+
+function loadJob() {
+  try {
+    const d = JSON.parse(fs.readFileSync(JOB_STATE_FILE, 'utf8'));
+    if (d && typeof d === 'object') {
+      JOB.enabled = !!d.enabled;
+      if (jTimeOk(d.time)) JOB.time = String(d.time);
+      JOB.lastRunDate = String(d.lastRunDate || '');
+      JOB.lastStart = d.lastStart || null;
+      JOB.lastEnd = d.lastEnd || null;
+      JOB.lastCode = typeof d.lastCode === 'number' ? d.lastCode : null;
+    }
+    console.log('job schedule: ' + (JOB.enabled ? '每日 ' + JOB.time : '未启用') +
+      (JOB.lastRunDate ? '，上次运行 ' + JOB.lastRunDate : ''));
+  } catch (e) {
+    console.log('job schedule 未加载（首次使用，默认 17:30 未启用）: ' + e.message);
+  }
+}
+
+function saveJob() {
+  const payload = {
+    enabled: JOB.enabled, time: JOB.time, lastRunDate: JOB.lastRunDate,
+    lastStart: JOB.lastStart, lastEnd: JOB.lastEnd, lastCode: JOB.lastCode,
+  };
+  try { fs.writeFileSync(JOB_STATE_FILE, JSON.stringify(payload, null, 2), 'utf8'); }
+  catch (e) { console.log('job schedule 保存失败: ' + e.message); }
+}
+
+function jobPush(line) {
+  JOB.log.push(line);
+  if (JOB.log.length > JOB_MAX_LOG) JOB.log.splice(0, JOB.log.length - JOB_MAX_LOG);
+  try { fs.appendFileSync(JOB_LOG_FILE, line + '\n', 'utf8'); } catch (e) { /* 日志失败不影响任务 */ }
+}
+
+// 下一次触发时刻（未启用返回 null）：今天该时刻已过则顺延到明天
+function jobNextRun() {
+  if (!JOB.enabled) return null;
+  const p = JOB.time.split(':').map(Number);
+  const now = new Date();
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), p[0], p[1], 0, 0);
+  if (t <= now) t.setDate(t.getDate() + 1);
+  return t;
+}
+
+function jobState() {
+  const next = jobNextRun();
+  return {
+    ok: true,
+    config: { enabled: JOB.enabled, time: JOB.time },
+    state: {
+      running: JOB.running, pid: JOB.pid || 0,
+      lastRunDate: JOB.lastRunDate || null,
+      lastStart: JOB.lastStart, lastEnd: JOB.lastEnd, lastCode: JOB.lastCode,
+    },
+    nextRun: next ? jYmd(next) + ' ' + jHm(next) : null,
+    today: jYmd(new Date()),
+    now: jStamp(new Date()),
+    target: {
+      bat: JOB_BAT, batExists: fs.existsSync(JOB_BAT),
+      script: JOB_SCRIPT, cwd: JOB_CWD,
+    },
+    logFile: JOB_LOG_FILE,
+    log: JOB.log.slice(-200),
+  };
+}
+
+function jobRun(reason) {
+  if (JOB.running) return { ok: false, error: '上一次更新还在跑（PID ' + JOB.pid + '），请等它结束' };
+
+  // 优先跑 bat（用户可见的那份入口，里面含 python 探测与 chcp）；找不到时退回直跑 daily_update.py
+  let cmd, args;
+  if (fs.existsSync(JOB_BAT)) { cmd = 'cmd.exe'; args = ['/c', JOB_BAT]; }
+  else if (fs.existsSync(JOB_SCRIPT)) { cmd = PY_BIN; args = [JOB_SCRIPT]; }
+  else return { ok: false, error: '找不到 每日更新数据.bat 或 daily_update.py' };
+
+  JOB.running = true;
+  JOB.lastStart = jStamp(new Date());
+  JOB.lastEnd = null;
+  JOB.lastCode = null;
+  JOB.lastRunDate = jYmd(new Date());  // 先占住当天，避免定时器在同一分钟里重复触发
+  JOB.log = [];
+  try { if (fs.statSync(JOB_LOG_FILE).size > 5e6) fs.writeFileSync(JOB_LOG_FILE, ''); }
+  catch (e) { /* 日志文件不存在时忽略 */ }
+
+  jobPush('=== ' + JOB.lastStart + ' 开始执行（' + reason + '） ===');
+  jobPush('$ ' + cmd + ' ' + args.join(' '));
+  saveJob();
+
+  const env = Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' });
+  let cp;
+  try {
+    cp = spawn(cmd, args, { cwd: JOB_CWD, env: env, windowsHide: true });
+  } catch (e) {
+    JOB.running = false;
+    JOB.lastEnd = jStamp(new Date());
+    jobPush('[启动失败] ' + e.message);
+    saveJob();
+    return { ok: false, error: e.message };
+  }
+
+  JOB.pid = cp.pid || 0;
+  let buf = '';
+  const onData = (d) => {
+    buf += d.toString('utf8');
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    for (const ln of lines) if (ln.trim() !== '') jobPush(ln);
+  };
+  cp.stdout.on('data', onData);
+  cp.stderr.on('data', onData);
+  cp.on('error', (e) => jobPush('[进程错误] ' + e.message));
+  cp.on('close', (code) => {
+    if (buf.trim()) jobPush(buf);
+    JOB.running = false;
+    JOB.pid = 0;
+    JOB.lastEnd = jStamp(new Date());
+    JOB.lastCode = typeof code === 'number' ? code : -1;
+    jobPush('=== 结束：退出码 ' + JOB.lastCode + '（' + JOB.lastEnd + '） ===');
+    saveJob();
+    console.log('[job] 完成，退出码 ' + JOB.lastCode);
+  });
+
+  console.log('[job] 已启动（' + reason + '）PID ' + JOB.pid);
+  return { ok: true, pid: JOB.pid };
+}
+
+// 每 20 秒看一次：到点且今天没跑过就触发；错过 3 小时内补跑一次，更久则等明天
+function jobTick() {
+  if (!JOB.enabled || JOB.running) return;
+  const now = new Date();
+  if (JOB.lastRunDate === jYmd(now)) return;
+  const p = JOB.time.split(':').map(Number);
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), p[0], p[1], 0, 0);
+  const late = (now - target) / 60000;
+  if (late < 0 || late > JOB_CATCHUP_MIN) return;
+  jobRun('定时 ' + JOB.time + (late >= 1 ? '（迟 ' + Math.round(late) + ' 分钟）' : ''));
+}
+
 // ---------- /api/sectors：板块排行 ----------
 function handleSectors(q, res) {
   if (!SECTORS) return sendJson(res, 503, { ok: false, error: 'sectors 未加载' });
@@ -1110,6 +1270,8 @@ function reloadAll(why) {
 }
 
 loadAll();
+loadJob();
+setInterval(jobTick, 20000);
 
 // 产物一变就重载：每天收盘后重建的 sectors.js / snapshot.js / series.bin 不必再重启 node
 // （series.bin 254MB，写入中会被 watch 触发，所以 debounce 3s 再读）
@@ -1196,6 +1358,37 @@ const server = http.createServer((req, res) => {
   if (p === '/py' || p.startsWith('/py/')) {
     const sub = p.slice(3) || '/';
     return proxyPy(req, res, sub + (u.search || ''));
+  }
+
+  // 每日更新定时任务：读写配置 / 立即运行 / 查看日志
+  if (p === '/api/job') {
+    if (req.method === 'GET') return sendJson(res, 200, jobState());
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'GET 或 POST' });
+    let jbody = '';
+    req.on('data', (c) => { jbody += c; if (jbody.length > 1e5) req.destroy(); });
+    req.on('end', () => {
+      let q = {};
+      try { q = JSON.parse(jbody || '{}') || {}; } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad json' }); }
+      const op = String(q.op || 'save');
+
+      if (op === 'run') {
+        const r = jobRun('手动触发');
+        if (!r.ok) return sendJson(res, 409, r);
+        return sendJson(res, 200, jobState());
+      }
+      if (op !== 'save') return sendJson(res, 400, { ok: false, error: '未知操作：' + op });
+
+      if (typeof q.enabled === 'boolean') JOB.enabled = q.enabled;
+      if (q.time !== undefined) {
+        const t = String(q.time).trim();
+        if (!jTimeOk(t)) return sendJson(res, 400, { ok: false, error: '时间格式必须是 HH:MM（00:00~23:59）' });
+        JOB.time = t;
+      }
+      saveJob();
+      console.log('[job] 配置已保存：' + (JOB.enabled ? '每日 ' + JOB.time : '未启用'));
+      return sendJson(res, 200, jobState());
+    });
+    return;
   }
 
   // 选股模块整体挂到 /xuangu/

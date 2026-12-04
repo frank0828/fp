@@ -24,6 +24,9 @@
       { id: 'yinyangpu', name: '阴阳谱', tag: '新' },
       { id: 'rt', name: '实时日线合成' },
       { id: 'spirit', name: '短线精灵', tag: '新' }
+    ]},
+    { grp: '运维', items: [
+      { id: 'dailyjob', name: '每日更新', tag: '新' }
     ]}
   ];
 
@@ -291,6 +294,7 @@
     if (window.disposeAlert) window.disposeAlert();
     if (window.disposeSpirit) window.disposeSpirit();
     if (window.disposeBkhot) window.disposeBkhot();
+    if (window.disposeDailyjob) window.disposeDailyjob();
     mainEl.onclick = null;
     var id = (location.hash || '#/home').replace(/^#\//, '') || 'home';
     if (['zhanfa', 'scan', 'rrg', 'zhouxian', 'research', 'feature', 'zhiting'].indexOf(id) !== -1) {
@@ -318,6 +322,7 @@
       case 'min': if (window.pageChart) window.pageChart(); else pageTodo('K 线看盘', '模块未加载'); break;
       case 'rt': if (window.pageRt) window.pageRt(); else pageTodo('实时日线合成', '模块未加载'); break;
       case 'spirit': if (window.pageSpirit) window.pageSpirit(); else pageTodo('短线精灵', '模块未加载'); break;
+      case 'dailyjob': if (window.pageDailyjob) window.pageDailyjob(); else pageTodo('每日更新', '模块未加载'); break;
       default: pageTodo(id, '未实现的模块');
     }
   }
