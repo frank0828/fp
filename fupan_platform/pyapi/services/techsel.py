@@ -217,6 +217,37 @@ CONDITIONS = [
      'desc': '下影线 ≥ 2倍实体 且 下影线 ≥ 昨收3%。推断口径。'},
     {'id': 'pat_engulf', 'group': 'K线形态', 'name': '阳包阴', 'min': 2,
      'desc': '昨日阴线、今日阳线，且今收 ≥ 昨开、今开 ≤ 昨收（阳线实体包住昨日阴线实体）。'},
+    # --- 以下为第二批形态：单根 → 两根 → 三根 → 位置形态，全部基于不复权日线 ---
+    {'id': 'pat_bald', 'group': 'K线形态', 'name': '光头阳线', 'min': 2,
+     'desc': '阳线且收盘价≈最高价（上影 ≤ 收盘价0.1%，即无上影线）。推断口径。'},
+    {'id': 'pat_marubozu', 'group': 'K线形态', 'name': '光头光脚阳线', 'min': 2,
+     'desc': '大阳线：收盘≈最高、开盘≈最低（上下影均 ≤ 0.1%），实体涨幅 ≥ 3%。推断口径。'},
+    {'id': 'pat_doji', 'group': 'K线形态', 'name': '十字星', 'min': 3,
+     'desc': '实体 ≤ 当日振幅10%，且振幅 ≥ 昨收2%（多空均衡的十字星）。推断口径。'},
+    {'id': 'pat_bigyin', 'group': 'K线形态', 'name': '大阴线', 'min': 3,
+     'desc': '阴线且跌幅 ≥ 5%，实体占当日振幅 ≥ 70%（实体饱满的大阴线）。推断口径。'},
+    {'id': 'pat_yizi', 'group': 'K线形态', 'name': '一字涨停', 'min': 2,
+     'desc': '开盘=最高=最低=收盘（一字线），且涨幅 ≥ 9.5%。推断口径。'},
+    {'id': 'pat_yinbao', 'group': 'K线形态', 'name': '阴包阳', 'min': 2,
+     'desc': '昨日阳线、今日阴线，且今开 ≥ 昨收、今收 ≤ 昨开（阴线实体包住昨日阳线实体）。'},
+    {'id': 'pat_pregnan', 'group': 'K线形态', 'name': '孕线', 'min': 3,
+     'desc': '今日最高/最低均落在昨日 K 线范围内，昨实体 ≥ 3% 且今日实体 ≤ 昨日实体一半（大孕小）。推断口径。'},
+    {'id': 'pat_gapup', 'group': 'K线形态', 'name': '跳空高开', 'min': 3,
+     'desc': '今日开盘价 > 昨日最高价，且跳空幅度（今开/昨高-1）≥ 1%（开盘即缺口）。推断口径。'},
+    {'id': 'pat_red3', 'group': 'K线形态', 'name': '红三兵', 'min': 5,
+     'desc': '连续三根阳线，收盘逐日抬高，且每日开盘落在前日实体内（红三兵）。推断口径。'},
+    {'id': 'pat_crow3', 'group': 'K线形态', 'name': '三只乌鸦', 'min': 5,
+     'desc': '连续三根阴线，收盘逐日走低，且末日收盘跌破首日开盘（红三兵的镜像）。推断口径。'},
+    {'id': 'pat_morning', 'group': 'K线形态', 'name': '早晨之星', 'min': 6,
+     'desc': '近3日：第1日阴线跌≥1.2%，第2日小实体（≤2%），第3日阳线涨≥1.2%且收盘收复第1日收盘。推断口径。'},
+    {'id': 'pat_evening', 'group': 'K线形态', 'name': '黄昏之星', 'min': 6,
+     'desc': '近3日：第1日阳线涨≥1.2%，第2日小实体（≤2%），第3日阴线跌≥1.2%且收盘失守第1日收盘。推断口径。'},
+    {'id': 'pat_hammer', 'group': 'K线形态', 'name': '锤子线', 'min': 61,
+     'desc': '下影 ≥ 2倍实体、上影 ≤ 实体，且收盘处于近60日振幅的下30%分位（低位长下影）。推断口径。'},
+    {'id': 'pat_star', 'group': 'K线形态', 'name': '射击之星', 'min': 61,
+     'desc': '上影 ≥ 2倍实体、下影 ≤ 实体，且收盘处于近60日振幅的上30%分位（高位长上影）。推断口径。'},
+    {'id': 'pat_doji_low', 'group': 'K线形态', 'name': '低位十字星', 'min': 61,
+     'desc': '十字星 且 收盘处于近60日振幅的下30%分位（下跌末端的变盘信号）。推断口径。'},
     # A5 一键选股（ycs_select/stock.html alt 原文，精确数学定义）
     {'id': 'ycs_duotou', 'group': '一键选股', 'name': '多头排列', 'min': 60,
      'desc': '原文：均线呈现多头排列，且 ma5>ma10>ma20>ma30>ma60 的个股。'},
@@ -380,6 +411,61 @@ def _eval_cond(cid, x):
         return lower >= 2 * abs(c[-1] - o[-1]) and lower >= 0.03 * c[-2]
     if cid == 'pat_engulf':
         return c[-2] < o[-2] and c[-1] > o[-1] and c[-1] >= o[-2] and o[-1] <= c[-2]
+    # --- 第二批形态 ---
+    if cid == 'pat_bald':
+        return c[-1] > o[-1] and h[-1] - c[-1] <= 0.001 * c[-1]
+    if cid == 'pat_marubozu':
+        return (c[-1] > o[-1] and h[-1] - c[-1] <= 0.001 * c[-1]
+                and o[-1] - l[-1] <= 0.001 * o[-1] and c[-1] / o[-1] - 1 >= 0.03)
+    if cid == 'pat_doji':
+        rng = h[-1] - l[-1]
+        return rng >= 0.02 * c[-2] and abs(c[-1] - o[-1]) <= 0.1 * rng
+    if cid == 'pat_bigyin':
+        rng = h[-1] - l[-1]
+        return (c[-1] < o[-1] and c[-1] / c[-2] - 1 <= -0.05
+                and rng > 0 and (o[-1] - c[-1]) / rng >= 0.7)
+    if cid == 'pat_yizi':
+        return h[-1] - l[-1] <= 1e-6 * c[-1] and c[-1] / c[-2] - 1 >= 0.095
+    if cid == 'pat_yinbao':
+        return c[-2] > o[-2] and c[-1] < o[-1] and o[-1] >= c[-2] and c[-1] <= o[-2]
+    if cid == 'pat_pregnan':
+        return (h[-1] <= h[-2] and l[-1] >= l[-2]
+                and abs(c[-2] - o[-2]) >= 0.03 * c[-3]
+                and abs(c[-1] - o[-1]) <= 0.5 * abs(c[-2] - o[-2]))
+    if cid == 'pat_gapup':
+        return o[-1] > h[-2] and o[-1] / h[-2] - 1 >= 0.01
+    if cid == 'pat_red3':
+        return all(c[i] > o[i] and c[i] > c[i - 1] and o[i - 1] <= o[i] <= c[i - 1]
+                   for i in (-3, -2, -1))
+    if cid == 'pat_crow3':
+        return all(c[i] < o[i] and c[i] < c[i - 1] for i in (-3, -2, -1)) and c[-1] < o[-3]
+    if cid == 'pat_morning':
+        return (c[-3] < o[-3] and c[-3] / c[-4] - 1 <= -0.012
+                and abs(c[-2] - o[-2]) <= 0.02 * c[-3]
+                and c[-1] > o[-1] and c[-1] / c[-2] - 1 >= 0.012
+                and c[-1] >= c[-3])
+    if cid == 'pat_evening':
+        return (c[-3] > o[-3] and c[-3] / c[-4] - 1 >= 0.012
+                and abs(c[-2] - o[-2]) <= 0.02 * c[-3]
+                and c[-1] < o[-1] and c[-1] / c[-2] - 1 <= -0.012
+                and c[-1] <= c[-3])
+    if cid in ('pat_hammer', 'pat_star'):
+        body = abs(c[-1] - o[-1])
+        upper = h[-1] - max(o[-1], c[-1])
+        lower = min(o[-1], c[-1]) - l[-1]
+        hi, lo = h[-60:].max(), l[-60:].min()
+        if hi <= lo:
+            return False
+        pos = (c[-1] - lo) / (hi - lo)
+        if cid == 'pat_hammer':
+            return lower >= 2 * body and upper <= body and pos <= 0.3
+        return upper >= 2 * body and lower <= body and pos >= 0.7
+    if cid == 'pat_doji_low':
+        rng = h[-1] - l[-1]
+        hi, lo = h[-60:].max(), l[-60:].min()
+        if hi <= lo or rng < 0.02 * c[-2]:
+            return False
+        return abs(c[-1] - o[-1]) <= 0.1 * rng and (c[-1] - lo) / (hi - lo) <= 0.3
     if cid == 'ycs_short_up':
         return _cross_count(c, [ma[p] for p in (5, 10, 20)], up=True) >= 2
     if cid == 'ycs_mid_up':
