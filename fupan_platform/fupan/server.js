@@ -351,22 +351,29 @@ function proxyPy(req, res, targetPath) {
   });
 }
 
-// 静态文件带 Last-Modified + no-cache：浏览器每次校验，未变返回 304，变了立即生效
+// 静态文件缓存策略：
+//   html/js/css 一律 no-store（改完代码刷新即生效，杜绝浏览器拿旧脚本）
+//   其它资源带 Last-Modified + no-cache，浏览器每次校验，未变返回 304
+const NO_STORE_EXT = new Set(['.html', '.htm', '.js', '.css']);
 function serveFile(req, res, file) {
   fs.stat(file, (statErr, st) => {
     if (statErr) { res.writeHead(404).end('not found'); return; }
+    const ext = path.extname(file).toLowerCase();
+    const noStore = NO_STORE_EXT.has(ext);
     const mtime = st.mtime.toUTCString();
-    if (req.headers['if-modified-since'] === mtime) {
+    if (!noStore && req.headers['if-modified-since'] === mtime) {
       res.writeHead(304, { 'Last-Modified': mtime }).end();
       return;
     }
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404).end('not found'); return; }
       res.writeHead(200, {
-        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+        'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': buf.length,
         'Last-Modified': mtime,
-        'Cache-Control': 'no-cache',
+        'Cache-Control': noStore ? 'no-store, no-cache, must-revalidate' : 'no-cache',
+        'Pragma': 'no-cache',
+        'Expires': '0',
       });
       res.end(buf);
     });
