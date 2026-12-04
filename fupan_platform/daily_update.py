@@ -698,6 +698,12 @@ def main():
 
             logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")
             finish_build(root, args.years, args.limit, status)
+            # 板块热度的资金流快照：失败只告警，前端会沿用旧快照，不影响本轮主流程
+            try:
+                from fetch_moneyflow_tushare import refresh_moneyflow
+                status["moneyflow"] = refresh_moneyflow(dates[-1], client)
+            except Exception as exc:  # noqa: BLE001
+                logging.warning("资金流快照更新失败（板块热度将沿用旧快照）：%s", exc)
             status["ok"] = True
             logging.info("每日更新和全部参数计算完成")
     except Timeout:
