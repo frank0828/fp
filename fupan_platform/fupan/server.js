@@ -53,14 +53,16 @@ let MEMBERS = null;
 
 // ---------- 板块数据（复用选股项目已生成的 sectors.js） ----------
 function loadSectors() {
-  SECTORS = null;
   try {
   const src = fs.readFileSync(path.join(XUANGU, 'sectors.js'), 'utf8');
   const body = src.slice(src.indexOf('{'), src.lastIndexOf('}') + 1);
-  SECTORS = JSON.parse(body);
+  const parsed = JSON.parse(body);
+  if (!parsed || !Array.isArray(parsed.items) || !parsed.items.length) throw new Error('sectors.js 结构不完整或为空');
+  SECTORS = parsed;
   console.log('sectors loaded: ' + SECTORS.items.length + ' @ ' + SECTORS.date);
   } catch (e) {
-    console.log('sectors.js 未加载: ' + e.message);
+  // 每日更新正在重写产物时可能读到半写文件：保留上一份，别把页面清空
+  console.log('sectors.js 未加载（保留上一份）: ' + e.message);
   }
 }
 
@@ -90,23 +92,26 @@ function loadSeries() {
       console.log('jrsds_series 未加载: ' + e.message);
     }
   }
-  SERIES = null;
+  let loaded = null;
   try {
-  if (SERIES_LIB) SERIES = SERIES_LIB.loadSeries(XUANGU);
-  if (SERIES) {
-    console.log('series loaded: ' + SERIES.codes.length + ' stocks x ' + SERIES.n + ' days (panel/series.bin)');
+  if (SERIES_LIB) loaded = SERIES_LIB.loadSeries(XUANGU);
+  if (loaded) {
+    console.log('series loaded: ' + loaded.codes.length + ' stocks x ' + loaded.n + ' days (panel/series.bin)');
   }
   } catch (e) {
     console.log('panel series 未加载: ' + e.message);
   }
-  if (!SERIES) {
+  if (!loaded) {
     try {
-      SERIES = JSON.parse(fs.readFileSync(path.join(XUANGU, 'series.json'), 'utf8'));
-      console.log('series loaded: ' + SERIES.codes.length + ' stocks x ' + SERIES.n + ' days (series.json，无日期轴)');
+      loaded = JSON.parse(fs.readFileSync(path.join(XUANGU, 'series.json'), 'utf8'));
+      console.log('series loaded: ' + loaded.codes.length + ' stocks x ' + loaded.n + ' days (series.json，无日期轴)');
     } catch (e) {
       console.log('series.json 未加载（涨停池不可用）: ' + e.message);
     }
   }
+  // 只有拿到完整数据才替换全局：构建期读到半写文件时沿用上一份
+  if (loaded && loaded.codes && loaded.codes.length) SERIES = loaded;
+  else if (SERIES) console.log('series 未更新（保留上一份 ' + SERIES.codes.length + ' x ' + SERIES.n + '）');
 }
 
 // ---------- /api/limitup：涨停池 / 连板 / 炸板 ----------
@@ -230,21 +235,24 @@ function calcLimitPools() {
 }
 
 function loadSnapshot() {
-  SNAP_DATE = '';
-  STOCK_NAMES = {};
-  SNAP_ROWS = {};
   try {
     const snap = fs.readFileSync(path.join(XUANGU, 'snapshot.js'), 'utf8');
     const body = snap.slice(snap.indexOf('{'), snap.lastIndexOf('}') + 1);
     const SNAP = JSON.parse(body);
-    SNAP_DATE = SNAP.date || '';
-    (SNAP.rows || []).forEach((s) => {
-      STOCK_NAMES[s.code] = s.name;
-      SNAP_ROWS[s.code] = s.v || {};
+    if (!SNAP || !Array.isArray(SNAP.rows) || !SNAP.rows.length) throw new Error('snapshot.js 结构不完整或为空');
+    const names = {};
+    const rows = {};
+    SNAP.rows.forEach((s) => {
+      names[s.code] = s.name;
+      rows[s.code] = s.v || {};
     });
+    SNAP_DATE = SNAP.date || '';
+    STOCK_NAMES = names;
+    SNAP_ROWS = rows;
     console.log('snapshot loaded: ' + Object.keys(STOCK_NAMES).length + ' names @ ' + SNAP_DATE);
   } catch (e) {
-    console.log('snapshot.js 未加载（涨停池无名称）: ' + e.message);
+    // 构建期文件可能正在重写：保留上一份快照，别把页面清空
+    console.log('snapshot.js 未加载（保留上一份快照）: ' + e.message);
   }
 }
 
@@ -871,23 +879,25 @@ function loadFormula() {
 }
 
 function loadIndexSeries() {
-  INDEX_SERIES = null;
   try {
-    INDEX_SERIES = SERIES_LIB.loadIndexSeries(XUANGU)
+    const loaded = SERIES_LIB.loadIndexSeries(XUANGU)
       || JSON.parse(fs.readFileSync(path.join(XUANGU, 'index_series.json'), 'utf8'));
+    if (!loaded || !loaded.codes || !loaded.codes.length) throw new Error('index_series 结构不完整');
+    INDEX_SERIES = loaded;
     console.log('index series loaded: ' + INDEX_SERIES.codes.length + ' x ' + INDEX_SERIES.n);
   } catch (e) {
-    console.log('index_series 未加载: ' + e.message);
+    console.log('index_series 未加载（保留上一份）: ' + e.message);
   }
 }
 
 function loadMembers() {
-  MEMBERS = null;
   try {
-    MEMBERS = JSON.parse(fs.readFileSync(path.join(XUANGU, 'block_members.json'), 'utf8'));
+    const loaded = JSON.parse(fs.readFileSync(path.join(XUANGU, 'block_members.json'), 'utf8'));
+    if (!loaded || !loaded.blocks) throw new Error('block_members 结构不完整');
+    MEMBERS = loaded;
     console.log('block members loaded: ' + Object.keys(MEMBERS.blocks).length + ' blocks');
   } catch (e) {
-    console.log('block_members 未加载: ' + e.message);
+    console.log('block_members 未加载（保留上一份）: ' + e.message);
   }
 }
 
@@ -1263,6 +1273,9 @@ function dataState() {
 }
 
 let RELOADING = false;
+let RELOAD_RETRY_TIMER = null;
+let RELOAD_RETRY_LEFT = 0;
+
 function reloadAll(why) {
   if (RELOADING) return null;
   RELOADING = true;
@@ -1270,15 +1283,41 @@ function reloadAll(why) {
   try {
     const st = loadAll();
     console.log('[reload] ' + (why || 'manual') + ' ' + (Date.now() - t0) + 'ms ' + JSON.stringify(st));
+    // 每日更新正在重写产物时可能读到半写文件：关键数据缺失就隔 8 秒重试（最多 5 次）
+    const missing = !st.sectors || !st.snapshot || !st.series;
+    if (missing) {
+      if (!RELOAD_RETRY_TIMER && RELOAD_RETRY_LEFT <= 0) RELOAD_RETRY_LEFT = 5;
+      if (RELOAD_RETRY_LEFT > 0) scheduleReloadRetry(why);
+    } else {
+      RELOAD_RETRY_LEFT = 0;
+    }
     return st;
   } finally {
     RELOADING = false;
   }
 }
 
+function scheduleReloadRetry(why) {
+  if (RELOAD_RETRY_TIMER) return;
+  RELOAD_RETRY_LEFT -= 1;
+  RELOAD_RETRY_TIMER = setTimeout(() => {
+    RELOAD_RETRY_TIMER = null;
+    const st = reloadAll('retry-' + (why || 'manual'));
+    console.log('[reload] retry 剩余 ' + RELOAD_RETRY_LEFT + '  ' + JSON.stringify(st || {}));
+  }, 8000);
+}
+
 loadAll();
 loadJob();
 setInterval(jobTick, 20000);
+// 启动时若产物正在重建（半写），10 秒后再载入一次
+setTimeout(() => {
+  const st = dataState();
+  if (!st.sectors || !st.snapshot || !st.series) {
+    RELOAD_RETRY_LEFT = 5;
+    reloadAll('boot-check');
+  }
+}, 10000);
 
 // 产物一变就重载：每天收盘后重建的 sectors.js / snapshot.js / series.bin 不必再重启 node
 // （series.bin 254MB，写入中会被 watch 触发，所以 debounce 3s 再读）
