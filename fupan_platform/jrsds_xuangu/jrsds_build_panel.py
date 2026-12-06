@@ -727,8 +727,11 @@ def main():
         'last_append': time.strftime('%Y-%m-%d %H:%M:%S') if args.append else '',
         'last_append_dates': todo if args.append else [],
     }
-    with open(os.path.join(args.out, '_meta.json'), 'w', encoding='utf-8') as f:
+    meta_path = os.path.join(args.out, '_meta.json')
+    # 原子写：pyapi 读 _meta.json 定位日期轴，半写会让 /api/snapshot 返回空截面
+    with open(meta_path + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
+    os.replace(meta_path + '.tmp', meta_path)
 
     say('done: %d stocks, %d dates (%s ~ %s), %d failed, %.0fs'
         % (done, len(dates), meta['first_date'], meta['last_date'], fail, time.time() - t0))

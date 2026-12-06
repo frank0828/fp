@@ -152,7 +152,14 @@ http.createServer((req, res) => {
   if (!file.startsWith(root)) { res.writeHead(403).end('forbidden'); return; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404).end('not found'); return; }
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+    // snapshot.js/sectors.js 会随每日更新重建：禁用缓存，避免浏览器一直用旧/半写副本
+    res.writeHead(200, {
+      'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'Pragma': 'no-cache',
+      'Expires': '0',
+    });
     res.end(buf);
   });
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port));

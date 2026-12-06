@@ -1320,15 +1320,49 @@ setTimeout(() => {
 }, 10000);
 
 // 产物一变就重载：每天收盘后重建的 sectors.js / snapshot.js / series.bin 不必再重启 node
-// （series.bin 254MB，写入中会被 watch 触发，所以 debounce 3s 再读）
+// 只重载「变化的那几份」：整包 reloadAll 会同步读 108MB 的 series.bin，
+// 每日更新期间反复触发会把事件循环堵住，页面的脚本请求迟迟不返回，
+// 选股页就会停在「命中 0 只 + 左侧指标空白」的静态骨架上。
 const WATCH_FILES = ['sectors.js', 'snapshot.js', 'series.bin', 'series_meta.json',
   'index_series.json', 'block_members.json'];
 let WATCH_TIMER = null;
+const WATCH_PENDING = new Set();
+
+function reloadChanged(names) {
+  const t0 = Date.now();
+  const want = (f) => names.indexOf(f) >= 0;
+  if (want('sectors.js')) loadSectors();
+  if (want('snapshot.js')) loadSnapshot();
+  if (want('series.bin') || want('series_meta.json')) loadSeries();
+  if (want('index_series.json')) loadIndexSeries();
+  if (want('block_members.json')) loadMembers();
+  if (want('snapshot.js') || want('series.bin') || want('series_meta.json')) {
+    LIMIT_CACHE = { at: 0, data: null };
+    Object.keys(MIN_SYMBOL_CACHE).forEach((k) => { delete MIN_SYMBOL_CACHE[k]; });
+  }
+  const st = dataState();
+  console.log('[reload] watch:' + names.join(',') + ' ' + (Date.now() - t0) + 'ms ' + JSON.stringify(st));
+  const missing = !st.sectors || !st.snapshot || !st.series;
+  if (missing) {
+    if (!RELOAD_RETRY_TIMER && RELOAD_RETRY_LEFT <= 0) RELOAD_RETRY_LEFT = 5;
+    if (RELOAD_RETRY_LEFT > 0) scheduleReloadRetry('watch:' + names.join(','));
+  } else {
+    RELOAD_RETRY_LEFT = 0;
+  }
+  return st;
+}
+
 try {
   fs.watch(XUANGU, (ev, name) => {
     if (!name || WATCH_FILES.indexOf(String(name)) < 0) return;
+    WATCH_PENDING.add(String(name));
     if (WATCH_TIMER) clearTimeout(WATCH_TIMER);
-    WATCH_TIMER = setTimeout(() => { WATCH_TIMER = null; reloadAll('watch:' + name); }, 3000);
+    WATCH_TIMER = setTimeout(() => {
+      WATCH_TIMER = null;
+      const names = Array.from(WATCH_PENDING);
+      WATCH_PENDING.clear();
+      reloadChanged(names);
+    }, 3000);
   });
   console.log('watch: ' + XUANGU + ' → ' + WATCH_FILES.join(' / '));
 } catch (e) {

@@ -124,9 +124,15 @@ def main():
         print('  %s: %d stocks x %d days, NaN %.1f%%' % (key, len(codes), n, nan_pct))
 
     bin_path = os.path.join(args.panel, 'series.bin')
-    with open(bin_path, 'wb') as f:
+    # 空面板不能覆盖上一份：否则公式引擎/历史截面全部失效
+    if not codes:
+        sys.exit('[ERROR] 最后一交易日没有个股数据，保留上一份 panel/series.bin')
+    # 原子写：108MB 的 series.bin 直接用 'wb' 覆盖会让服务端读到半截面板
+    bin_temp = bin_path + '.tmp'
+    with open(bin_temp, 'wb') as f:
         for b in blocks:
             f.write(b)
+    os.replace(bin_temp, bin_path)
     meta = {
         'n': n,
         'dates': cal,
@@ -135,8 +141,10 @@ def main():
         'bytes_per_field': len(codes) * n * 4,
         'built_at': pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S'),
     }
-    with open(os.path.join(args.panel, 'series_meta.json'), 'w', encoding='utf-8') as f:
+    meta_temp = os.path.join(args.panel, 'series_meta.json')
+    with open(meta_temp + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(meta, f, ensure_ascii=False, separators=(',', ':'))
+    os.replace(meta_temp + '.tmp', meta_temp)
 
     # ---- 指数序列：与股票同一交易日历对齐 ----
     data = {}
@@ -156,9 +164,11 @@ def main():
         data[key] = arrs
         names.append(key)
         print('  index %s aligned, last=%s' % (key, rows_i.get(cal[-1]) and 'ok' or 'missing'))
-    with open(os.path.join(args.panel, 'index_series.json'), 'w', encoding='utf-8') as f:
+    index_temp = os.path.join(args.panel, 'index_series.json')
+    with open(index_temp + '.tmp', 'w', encoding='utf-8') as f:
         json.dump({'n': n, 'codes': names, 'data': data}, f,
                   ensure_ascii=False, separators=(',', ':'))
+    os.replace(index_temp + '.tmp', index_temp)
 
     print('series.bin %.1f MB  n=%d  stocks=%d  %s ~ %s'
           % (os.path.getsize(bin_path) / 1e6, n, len(codes), cal[0], cal[-1]))

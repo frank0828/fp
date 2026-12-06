@@ -79,6 +79,9 @@ for dirname, key in WANT.items():
     print('%-8s %d rows, last %s' % (key, len(tail), tail[-1][0]))
 
 payload = {'n': N, 'codes': names, 'data': data}
-with open(OUT, 'w', encoding='utf-8') as f:
+# 原子写：避免服务端/页面读到重写中的半截 JSON
+temp = OUT + '.tmp'
+with open(temp, 'w', encoding='utf-8') as f:
     json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
+os.replace(temp, OUT)
 print('\nwrote %s (%.1f KB)  indices=%d' % (OUT, os.path.getsize(OUT) / 1024, len(names)))

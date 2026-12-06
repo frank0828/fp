@@ -289,8 +289,15 @@ def main():
     }
     js = 'var SECTORS = ' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n'
     js += 'if (typeof module !== "undefined") module.exports = SECTORS;\n'
-    with open(OUT, 'w', encoding='utf-8') as f:
+    # 空板块不能覆盖上一份：否则板块页/策略选股会直接空白
+    if not items:
+        print('[ERROR] 板块为空（找不到板块日线），保留上一份 sectors.js', file=sys.stderr)
+        raise SystemExit(1)
+    # 原子写：先写 .tmp 再替换，避免每日更新重写期间前端拿到半截 sectors.js
+    temp = OUT + '.tmp'
+    with open(temp, 'w', encoding='utf-8') as f:
         f.write(js)
+    os.replace(temp, OUT)
     print('sectors: %d  date=%s  -> %s (%.1f MB)'
           % (len(items), date, OUT, os.path.getsize(OUT) / 1e6))
     if items:

@@ -547,14 +547,22 @@ def main():
         'count': len(rows),
         'rows': rows,
     }
+    # 空快照不能覆盖上一份：否则选股页会"命中 0 只"且数据彻底丢失，等下次构建才有
+    if not rows:
+        print('[ERROR] 快照为空（stock_data 下没有可用日线），保留上一份 snapshot.js', file=sys.stderr)
+        raise SystemExit(1)
     # 输出 .js 时自动包成浏览器可直接引用的全局变量
+    # 原子写：先写 .tmp 再 os.replace。snapshot.js 有 14MB，直接覆盖写会让
+    # 期间打开/刷新页面的浏览器读到半截文件（SNAPSHOT 未定义 → 选股页空白）。
     as_js = args.out.lower().endswith('.js')
-    with open(args.out, 'w', encoding='utf-8') as f:
+    temp = args.out + '.tmp'
+    with open(temp, 'w', encoding='utf-8') as f:
         if as_js:
             f.write('window.SNAPSHOT=')
         json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
         if as_js:
             f.write(';')
+    os.replace(temp, args.out)
 
     print(f'stocks={len(rows)}  snapshot_date={snap_date}  latest_daily={latest}  elapsed={time.time()-t0:.0f}s')
     print('date histogram (top10):', payload['dateHistogram'])
@@ -573,8 +581,10 @@ def main():
             'o': flat['o'], 'h': flat['h'], 'l': flat['l'],
             'c': flat['c'], 'v': flat['v'],
         }
-        with open(args.series, 'w', encoding='utf-8') as f:
+        ser_temp = args.series + '.tmp'
+        with open(ser_temp, 'w', encoding='utf-8') as f:
             json.dump(ser, f, ensure_ascii=False, separators=(',', ':'))
+        os.replace(ser_temp, args.series)
         print('series:', args.series, os.path.getsize(args.series))
 
 

@@ -194,6 +194,34 @@
   ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
   ::-webkit-scrollbar-track{background:var(--input)}
 </style>
+<script>
+/* 加载守卫：本页数据来自同目录 snapshot.js(14MB)/sectors.js/fields.js。
+   每日更新会重建这些文件（现在已是原子替换），但若浏览器恰好碰上服务端忙碌、
+   请求失败或被阻塞，内联选股脚本就不会执行，页面只剩静态骨架：
+   命中 0 只、左侧指标空白，而且"重载"也点不动。
+   这里在 25 秒内没完成启动就明确提示，并自动重试（最多 2 次）。 */
+(function () {
+  window.__xqBooted = false;
+  var tries = 0;
+  try { tries = Number(sessionStorage.getItem('xq_boot_retry') || '0'); } catch (e) {}
+  setTimeout(function () {
+    if (window.__xqBooted) return;
+    var tw = document.getElementById('tablewrap');
+    if (tw) {
+      tw.innerHTML = '<div class="rnote"><b>数据脚本加载超时</b>' +
+        '多半是后台正在重建快照（每日更新）。' +
+        (tries < 2 ? '页面将在 8 秒后自动重试…' : '请稍后手动刷新页面。') + '</div>';
+    }
+    if (tries < 2) {
+      try { sessionStorage.setItem('xq_boot_retry', String(tries + 1)); } catch (e) {}
+      setTimeout(function () { location.reload(); }, 8000);
+    }
+  }, 25000);
+  window.addEventListener('load', function () {
+    if (window.__xqBooted) { try { sessionStorage.removeItem('xq_boot_retry'); } catch (e) {} }
+  });
+})();
+</script>
 </head>
 <body>
 <main>
@@ -278,7 +306,7 @@
         <div class="spacer"></div>
         <span class="hint" id="runHint"></span>
         <span class="hint" id="dataHint"></span>
-        <a class="rlink" id="btnReload">重载</a>
+        <a class="rlink" id="btnReload" onclick="location.reload()">重载</a>
       </div>
       <div class="tablewrap" id="tablewrap"></div>
     </div>
@@ -300,6 +328,38 @@
   // 数据里真正有值的字段（用于判断条件是否可执行）
   var DATA_IDS = {};
   STOCKS.forEach(function(s){ Object.keys(s.v || {}).forEach(function(id){ DATA_IDS[id] = 1; }); });
+
+  // 快照没加载成功（半写文件 / 请求失败）时：给出明确提示 + 自动带时间戳重取
+  if (!STOCKS.length){
+    var tw0 = document.getElementById('tablewrap');
+    if (tw0){
+      tw0.innerHTML = '<div class="rnote"><b>快照数据没有加载成功</b>' +
+        '每日更新重建 snapshot.js 期间可能出现，正在自动重新获取…</div>';
+    }
+    var rt = 0;
+    try { rt = Number(sessionStorage.getItem('xq_data_retry') || '0'); } catch (e) {}
+    (function refetch(){
+      if (rt >= 3){
+        if (tw0) tw0.innerHTML = '<div class="rnote"><b>快照数据加载失败</b>' +
+          '请点右上角"重载"，或先启动复盘平台后再打开本页。</div>';
+        return;
+      }
+      rt += 1;
+      try { sessionStorage.setItem('xq_data_retry', String(rt)); } catch (e) {}
+      setTimeout(function(){
+        var s = document.createElement('script');
+        s.src = 'snapshot.js?retry=' + Date.now();
+        s.onload = function(){
+          if (window.SNAPSHOT && window.SNAPSHOT.rows && window.SNAPSHOT.rows.length) location.reload();
+          else refetch();
+        };
+        s.onerror = function(){ refetch(); };
+        document.head.appendChild(s);
+      }, rt === 1 ? 2000 : 6000);
+    })();
+  } else {
+    try { sessionStorage.removeItem('xq_data_retry'); } catch (e) {}
+  }
 
   function dispName(id){ return (fieldById(id) || {n:id}).n; }
 
@@ -466,6 +526,14 @@
 
   // ---------- 渲染：结果 ----------
   function renderResult(){
+    if (!STOCKS.length){
+      document.getElementById('hitCount').textContent = '0';
+      document.getElementById('runHint').textContent = '';
+      document.getElementById('tablewrap').innerHTML =
+        '<div class="rnote"><b>快照数据为空</b>' +
+        '本次没有加载到个股快照（每日更新重建数据时常见）。点右上角"重载"，或等页面自动重试。</div>';
+      return;
+    }
     var rows = runQuery();
     // 公式模式：用服务端返回的 code 集合过滤
     if (state.formula){
@@ -1602,6 +1670,7 @@
   setDataHint();
   renderCats(); refresh();
   loadDates();
+  window.__xqBooted = true;
 
   // 列表 + 评分模块（lists.js）
   if (window.JRSDS_LISTS) {
