@@ -195,28 +195,50 @@
   ::-webkit-scrollbar-track{background:var(--input)}
 </style>
 <script>
-/* 加载守卫：本页数据来自同目录 snapshot.js(14MB)/sectors.js/fields.js。
-   每日更新会重建这些文件（现在已是原子替换），但若浏览器恰好碰上服务端忙碌、
-   请求失败或被阻塞，内联选股脚本就不会执行，页面只剩静态骨架：
-   命中 0 只、左侧指标空白，而且"重载"也点不动。
-   这里在 25 秒内没完成启动就明确提示，并自动重试（最多 2 次）。 */
+/* 加载守卫：本页数据来自 snapshot.json(12MB)/sectors.js/fields.js。
+   25 秒内没完成启动（__xqBooted=false）时，先探一下门户接口，分清两种原因：
+     1) 门户/策略服务没在运行 -> 直接告诉用户怎么启动（双击 启动复盘平台.bat）
+     2) 服务在跑但快照还没到 -> 多半是 rebuild 中，自动刷新重试
+   以前一律提示“正在重建快照”，服务没启动时给的是错误指引。 */
 (function () {
   window.__xqBooted = false;
   var tries = 0;
   try { tries = Number(sessionStorage.getItem('xq_boot_retry') || '0'); } catch (e) {}
+
+  function paint(html) {
+    var tw = document.getElementById('tablewrap');
+    if (tw) tw.innerHTML = '<div class="rnote">' + html + '</div>';
+  }
+
+  function probe() {
+    if (!window.fetch) return Promise.reject(new Error('no fetch'));
+    var opt = { cache: 'no-store' };
+    var ctl = window.AbortController ? new AbortController() : null;
+    if (ctl) { opt.signal = ctl.signal; setTimeout(function () { ctl.abort(); }, 6000); }
+    return fetch('/api/meta', opt).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
   setTimeout(function () {
     if (window.__xqBooted) return;
-    var tw = document.getElementById('tablewrap');
-    if (tw) {
-      tw.innerHTML = '<div class="rnote"><b>数据脚本加载超时</b>' +
-        '多半是后台正在重建快照（每日更新）。' +
-        (tries < 2 ? '页面将在 8 秒后自动重试…' : '请稍后手动刷新页面。') + '</div>';
-    }
+    probe().then(function () {
+      paint('<b>数据脚本加载超时</b>服务在跑，但快照（12MB）还没加载出来，' +
+        '多半是后台正在重建快照／每日更新。' +
+        (tries < 2 ? '页面将在 8 秒后自动重试…' : '请稍后手动刷新页面。'));
+    }).catch(function () {
+      paint('<b>复盘平台服务没有响应</b>数据取不到，通常是门户／策略服务没启动。' +
+        '请双击 <b>fupan_platform/启动复盘平台.bat</b> 启动平台' +
+        '（已配登录自启时，注销重登即可），然后刷新本页：<b>http://127.0.0.1:1239</b>' +
+        (tries < 2 ? '　8 秒后自动重试…' : ''));
+    });
     if (tries < 2) {
       try { sessionStorage.setItem('xq_boot_retry', String(tries + 1)); } catch (e) {}
       setTimeout(function () { location.reload(); }, 8000);
     }
   }, 25000);
+
   window.addEventListener('load', function () {
     if (window.__xqBooted) { try { sessionStorage.removeItem('xq_boot_retry'); } catch (e) {} }
   });

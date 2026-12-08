@@ -1513,10 +1513,43 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
+// ---------- pyapi 自愈 ----------
+// 只启动门户（开机静默启动、或单独 node fupan/server.js）时，策略服务可能没起来，
+// 或者跑着跑着崩了。这里做探活 + 限频拉起，避免页面出现「策略服务未启动」、
+// /api/snapshot 直接 502（选股页切日期就废了）。
+let PY_SPAWN_AT = 0;
+let PY_SPAWNING = false;
+function ensurePy() {
+  pyProbe().then(function (py) {
+    if (py.ok) { PY_SPAWNING = false; return; }
+    if (PY_SPAWNING) return;
+    if (Date.now() - PY_SPAWN_AT < 60000) return;   // 1 分钟内只尝试一次，别把 CPU 打满
+    PY_SPAWN_AT = Date.now();
+    PY_SPAWNING = true;
+    try {
+      const cp = spawn(PY_BIN, ['-m', 'pyapi', '--port', String(PY_URL.port || 5100)], {
+        // 注意：pyapi 包在 fupan_platform 下，-m 必须在 fupan_platform 里执行
+        cwd: path.resolve(ROOT, '..'),
+        env: process.env,
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
+      });
+      cp.unref();
+      console.log('[pyapi] 未运行，已自动拉起 pid=' + cp.pid);
+    } catch (e) {
+      console.log('[pyapi] 自动拉起失败：' + e.message);
+    }
+    setTimeout(function () { PY_SPAWNING = false; }, 20000);
+  });
+}
+
 server.listen(PORT, '127.0.0.1', () => {
   console.log('fupan platform  http://127.0.0.1:' + PORT);
   console.log('python        ' + PY_BIN);
   pyProbe().then(function (py) {
     console.log('pyapi ' + PY + ' → ' + (py.ok ? 'ok' : '未启动'));
+    if (!py.ok) ensurePy();
   });
+  setInterval(ensurePy, 30000);
 });
