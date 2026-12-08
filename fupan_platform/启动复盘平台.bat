@@ -68,11 +68,28 @@ if not errorlevel 1 (
 )
 
 echo [2/3] Starting strategy API on 127.0.0.1:5100
+rem Prefer pythonw: it is a GUI-subsystem binary, so no console window is created at all.
+rem A visible console here gets closed by accident, and the portal's ensurePy() watchdog
+rem then silently restarts pyapi, which makes the window look impossible to close.
+rem fupan\_pyapi.off exists when autostart was turned off in the portal UI.
+set "PYW="
+if /i "%PY:~-10%"=="python.exe" set "PYW=%PY:~0,-10%pythonw.exe"
+if /i not exist "%PYW%" set "PYW="
 netstat -ano | findstr /c:":5100 " | findstr /i "LISTENING" >nul
 if not errorlevel 1 (
     echo [INFO] 策略 API 已在运行，沿用它。
 ) else (
-    start "fupan-pyapi" cmd /k ""%PY%" -m pyapi --port 5100"
+    if exist "fupan\_pyapi.off" (
+        echo [INFO] 已在门户里关闭「自动拉起」，本次不启动策略 API。
+        echo        需要时打开门户的「运维 - 服务控制」手动启动。
+    ) else (
+        if defined PYW (
+            start "" /b "%PYW%" -m pyapi --port 5100
+            echo [INFO] 策略 API 已在后台启动（无窗口）
+        ) else (
+            start "fupan-pyapi" /min cmd /k ""%PY%" -m pyapi --port 5100"
+        )
+    )
 )
 timeout /t 12 >nul
 
@@ -80,7 +97,8 @@ echo [3/3] Starting web portal on http://127.0.0.1:1239
 node "fupan\server.js" 1239
 
 echo.
-echo Web portal stopped. Close the strategy API window manually if it is still running.
+echo Web portal stopped. pyapi keeps running in background (no window);
+echo to stop it: netstat -ano ^| findstr :5100  then  taskkill /F /PID xxx
 popd
 pause
 endlocal

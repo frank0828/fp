@@ -7,6 +7,8 @@
 import argparse
 import os
 import sys
+import threading
+import time
 
 from flask import Flask, Response, jsonify, request
 
@@ -150,6 +152,24 @@ def health():
             result['ok'] = False
             result['mysql_error'] = '%s: %s' % (type(exc).__name__, exc)
     return jsonify(result)
+
+
+@app.post('/shutdown')
+def shutdown():
+    """让策略服务自己退出（供门户的「服务控制」页面 / POST /api/pyapi 调用）。
+
+    只接受本机调用，避免局域网内其他人把服务停掉。门户那边是「先请求优雅退出，
+    不行再按端口强杀」，所以这里直接 os._exit（不依赖 werkzeug 的 shutdown 钩子）。
+    """
+    if request.remote_addr not in ('127.0.0.1', '::1'):
+        return jsonify({'ok': False, 'error': 'only localhost'}), 403
+
+    def _bye():
+        time.sleep(0.2)   # 先让本次响应写回给调用方
+        os._exit(0)
+
+    threading.Thread(target=_bye, daemon=True).start()
+    return jsonify({'ok': True, 'bye': True})
 
 
 # ---------- 策略选股 · 历史面板切片 ----------

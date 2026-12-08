@@ -26,7 +26,8 @@
       { id: 'spirit', name: '短线精灵', tag: '新' }
     ]},
     { grp: '运维', items: [
-      { id: 'dailyjob', name: '每日更新', tag: '新' }
+      { id: 'dailyjob', name: '每日更新', tag: '新' },
+      { id: 'serverctl', name: '服务控制', tag: '新' }
     ]}
   ];
 
@@ -295,6 +296,7 @@
     if (window.disposeSpirit) window.disposeSpirit();
     if (window.disposeBkhot) window.disposeBkhot();
     if (window.disposeDailyjob) window.disposeDailyjob();
+    if (window.disposeServerctl) window.disposeServerctl();
     mainEl.onclick = null;
     var id = (location.hash || '#/home').replace(/^#\//, '') || 'home';
     if (['zhanfa', 'scan', 'rrg', 'zhouxian', 'research', 'feature', 'zhiting'].indexOf(id) !== -1) {
@@ -323,6 +325,7 @@
       case 'rt': if (window.pageRt) window.pageRt(); else pageTodo('实时日线合成', '模块未加载'); break;
       case 'spirit': if (window.pageSpirit) window.pageSpirit(); else pageTodo('短线精灵', '模块未加载'); break;
       case 'dailyjob': if (window.pageDailyjob) window.pageDailyjob(); else pageTodo('每日更新', '模块未加载'); break;
+            case 'serverctl': if (window.pageServerctl) window.pageServerctl(); else pageTodo('服务控制', '模块未加载'); break;
       default: pageTodo(id, '未实现的模块');
     }
   }

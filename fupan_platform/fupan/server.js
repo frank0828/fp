@@ -1,9 +1,10 @@
 // 复盘平台 · 统一服务
 // 静态页面 + 数据 API + Python 工具调用网关
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, exec } = require('child_process');
 
 const ROOT = __dirname;
 const PACKAGE_ROOT = path.resolve(ROOT, '..', '..');
@@ -284,7 +285,7 @@ function pyProbe() {
       port: PY_URL.port || 80,
       path: '/health',
       method: 'GET',
-      timeout: 12000,
+      timeout: 15000,   // /health 含 MySQL 探活，实测 9~10s，超时给得太紧会误判为「未启动」
     }, (r) => {
       let body = '';
       r.on('data', (c) => { body += c; });
@@ -423,7 +424,7 @@ function handleRun(req, res) {
     if (!t) return sendJson(res, 400, { ok: false, error: '工具未登记: ' + tool });
 
     const t0 = Date.now();
-    const cp = spawn(PY_BIN, t.cmd.concat(args), { cwd: t.cwd, timeout: 120000, env: process.env });
+    const cp = spawn(PY_BIN, t.cmd.concat(args), { cwd: t.cwd, timeout: 120000, env: process.env, windowsHide: true });
     let out = '';
     let err = '';
     cp.stdout.on('data', (d) => { out += d.toString('utf8'); if (out.length > 2e5) out = out.slice(-2e5); });
@@ -1486,6 +1487,59 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 策略服务（pyapi）状态与手动启停：GET 查询 / POST {op:'save'|'start'|'stop'|'restart'}
+  if (p === '/api/pyapi') {
+    if (req.method === 'GET') {
+      return pyapiState().then(function (st) { sendJson(res, 200, st); },
+        function () { sendJson(res, 500, { ok: false, error: '状态查询失败' }); });
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'GET 或 POST' });
+    let pbody = '';
+    req.on('data', (c) => { pbody += c; if (pbody.length > 2e4) req.destroy(); });
+    req.on('end', () => {
+      let q = {};
+      try { q = JSON.parse(pbody || '{}') || {}; } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad json' }); }
+      // 方便命令行/脚本直接调：也可以用查询参数，如 POST /api/pyapi?op=stop
+      if (q.op === undefined && u.searchParams.get('op')) q.op = u.searchParams.get('op');
+      if (q.autostart === undefined && u.searchParams.has('autostart')) {
+        q.autostart = u.searchParams.get('autostart') === 'true';
+      }
+      const pop = String(q.op || 'save');
+      const done = (msg) => pyapiState().then(function (st) { sendJson(res, 200, Object.assign(st, { message: msg })); });
+
+      if (pop === 'save') {
+        if (typeof q.autostart === 'boolean') { PYS.autostart = q.autostart; savePyState(); }
+        console.log('[pyapi] 自动拉起已' + (PYS.autostart ? '开启' : '关闭'));
+        return done('已保存：自动拉起' + (PYS.autostart ? '已开启' : '已关闭'));
+      }
+      if (pop === 'start') {
+        PYS.autostart = true; savePyState();
+        return pyPortAlive().then(function (alive) {
+          if (alive) return done('已经在运行');
+          PY_FAILS = 0; PY_SPAWN_AT = 0;
+          return pyStart('手动启动').then(function (r) {
+            return done(r.ok ? '已启动 pid=' + r.pid : r.error);
+          });
+        });
+      }
+      if (pop === 'stop') {
+        // 停止的同时关闭自动拉起，否则 30 秒后又被拉起来（这正是用户抱怨的点）
+        PYS.autostart = false; savePyState();
+        return pyStop('手动停止').then(function (r) { return done(r.message); });
+      }
+      if (pop === 'restart') {
+        return pyStop('手动重启').then(function () {
+          PY_FAILS = 0; PY_SPAWN_AT = 0;
+          return pyStart('手动重启').then(function (r) {
+            return done(r.ok ? '已重启 pid=' + r.pid : r.error);
+          });
+        });
+      }
+      return sendJson(res, 400, { ok: false, error: '未知操作：' + pop });
+    });
+    return;
+  }
+
   // 选股模块整体挂到 /xuangu/
   if (p.startsWith('/xuangu/')) {
     const rel = p.slice('/xuangu/'.length) || 'index.html';
@@ -1513,43 +1567,262 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
-// ---------- pyapi 自愈 ----------
-// 只启动门户（开机静默启动、或单独 node fupan/server.js）时，策略服务可能没起来，
-// 或者跑着跑着崩了。这里做探活 + 限频拉起，避免页面出现「策略服务未启动」、
-// /api/snapshot 直接 502（选股页切日期就废了）。
+// ---------- pyapi 守护 + 手动启停 ----------
+// 默认行为：门户每 30 秒端口探活 127.0.0.1:5100，挂了就在后台静默拉起（无窗口）。
+// 「拉不拉」由用户决定：配置落盘 fupan/_pyapi.json 的 autostart，为 false 时门户绝不自动拉起；
+// 页面上「运维 → 服务控制」可以随时手动启动 / 停止 / 重启。
+// 环境变量 FUPAN_NO_AUTOPY=1 可临时强制关闭自动拉起。
+//
+// 【坑】不要给 python.exe 的子进程加 detached: true：Windows 下 detached 会新建一个独立控制台
+//   （窗口标题就是 python.exe 全路径、stdio 被丢弃所以一片全黑）。用户关掉它 = 杀掉 pyapi，
+//   30 秒后探活失败又拉起，形成「窗口关了又开」的死循环。所以这里优先用 pythonw.exe
+//   （GUI 子系统，不建控制台）配合 detached 独立存活；没有 pythonw 时退回 python.exe +
+//   windowsHide + 非 detached（libuv 走 CREATE_NO_WINDOW，同样无窗口）。
+const PY_AUTOSTART_ENV = String(process.env.FUPAN_NO_AUTOPY || '') !== '1';
+const PY_STATE_FILE = path.join(ROOT, '_pyapi.json');
+const PY_OFF_FLAG = path.join(ROOT, '_pyapi.off');   // 标记文件：给 启动复盘平台.bat 判断要不要起 pyapi
+const PY_RETRY_MS = 60000;           // 自动拉起重试间隔（正常情况）
+const PY_BACKOFF_MS = 5 * 60 * 1000; // 连续 3 次拉不起来就歇 5 分钟
 let PY_SPAWN_AT = 0;
 let PY_SPAWNING = false;
-function ensurePy() {
-  pyProbe().then(function (py) {
-    if (py.ok) { PY_SPAWNING = false; return; }
-    if (PY_SPAWNING) return;
-    if (Date.now() - PY_SPAWN_AT < 60000) return;   // 1 分钟内只尝试一次，别把 CPU 打满
-    PY_SPAWN_AT = Date.now();
-    PY_SPAWNING = true;
+let PY_STOPPING = false;
+let PY_FAILS = 0;
+
+// pyapi 配置 + 运行状态（页面「服务控制」展示用）
+const PYS = {
+  autostart: true, pid: 0,
+  lastStart: null, lastStop: null, lastExit: null, lastAction: '',
+};
+
+function pyStamp(d) {
+  const z = (n) => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' +
+    z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+}
+
+// 同步写/删标记文件，供 bat 在启动前判断「用户是否已关闭自动拉起」
+function pyWriteOffFlag() {
+  try {
+    if (PYS.autostart) { if (fs.existsSync(PY_OFF_FLAG)) fs.unlinkSync(PY_OFF_FLAG); }
+    else fs.writeFileSync(PY_OFF_FLAG, 'autostart=false\n', 'utf8');
+  } catch (e) { /* 标记文件失败不影响主逻辑 */ }
+}
+
+function loadPyState() {
+  try {
+    const d = JSON.parse(fs.readFileSync(PY_STATE_FILE, 'utf8'));
+    if (d && typeof d.autostart === 'boolean') PYS.autostart = d.autostart;
+  } catch (e) { /* 首次没有配置文件：默认自动拉起，保证开机即可用 */ }
+  pyWriteOffFlag();
+  console.log('[pyapi] 自动拉起：' + (PYS.autostart ? '开' : '关') +
+    (PY_AUTOSTART_ENV ? '' : '（已被环境变量 FUPAN_NO_AUTOPY=1 强制关闭）'));
+}
+
+function savePyState() {
+  try { fs.writeFileSync(PY_STATE_FILE, JSON.stringify({ autostart: PYS.autostart }, null, 2), 'utf8'); }
+  catch (e) { console.log('[pyapi] 配置保存失败：' + e.message); }
+  pyWriteOffFlag();
+}
+
+// 端口级探活：只看 5100 在不在监听，毫秒级返回。
+// 不用 /health 作为「要不要拉起」的判据：/health 里带 MySQL 探活，实测要 9~10 秒，
+// 一旦偶发超过 timeout，ensurePy 会误判 pyapi 已死而重复拉起（新进程 bind 失败退出，
+// 又是一轮）——这也是「窗口反复出现」的诱因之一。
+function pyPortAlive() {
+  return new Promise(function (resolve) {
+    let done = false;
+    const sock = net.connect({ host: PY_URL.hostname, port: PY_URL.port || 80 });
+    const fin = (ok) => {
+      if (done) return;
+      done = true;
+      try { sock.destroy(); } catch (e) { /* ignore */ }
+      resolve(ok);
+    };
+    sock.setTimeout(3000, () => fin(false));
+    sock.once('connect', () => fin(true));
+    sock.once('error', () => fin(false));
+  });
+}
+
+// 启动目标：Windows 上优先 pythonw.exe（GUI 子系统，不建控制台，可安 detached 存活）
+function pySpawnTarget() {
+  const pyw = process.platform === 'win32' && /python\.exe$/i.test(PY_BIN)
+    ? PY_BIN.replace(/python\.exe$/i, 'pythonw.exe')
+    : '';
+  let useW = false;
+  try { useW = !!pyw && fs.existsSync(pyw); } catch (e) { useW = false; }
+  return { bin: useW ? pyw : PY_BIN, useW: useW };
+}
+
+// 拉起 pyapi（后台无窗口）。成功只代表「进程已成功创建」，端口就绪由 20 秒后的复查确认。
+function pyStart(reason) {
+  return new Promise(function (resolve) {
+    const t = pySpawnTarget();
+    let cp;
     try {
-      const cp = spawn(PY_BIN, ['-m', 'pyapi', '--port', String(PY_URL.port || 5100)], {
+      cp = spawn(t.bin, ['-m', 'pyapi', '--port', String(PY_URL.port || 5100)], {
         // 注意：pyapi 包在 fupan_platform 下，-m 必须在 fupan_platform 里执行
         cwd: path.resolve(ROOT, '..'),
         env: process.env,
         windowsHide: true,
-        detached: true,
+        detached: t.useW,   // 只有 pythonw 可以安全 detached，否则会弹出一个关不掉的黑窗口
         stdio: 'ignore',
       });
-      cp.unref();
-      console.log('[pyapi] 未运行，已自动拉起 pid=' + cp.pid);
     } catch (e) {
-      console.log('[pyapi] 自动拉起失败：' + e.message);
+      PY_FAILS++;
+      console.log('[pyapi] 拉起失败：' + e.message);
+      return resolve({ ok: false, error: '拉起失败：' + e.message });
     }
-    setTimeout(function () { PY_SPAWNING = false; }, 20000);
+    cp.unref();
+    PY_SPAWN_AT = Date.now();
+    PYS.pid = cp.pid || 0;
+    PYS.lastStart = pyStamp(new Date());
+    PYS.lastAction = reason || '手动启动';
+    cp.on('exit', function (code, sig) {
+      PYS.lastExit = pyStamp(new Date()) + ' · code ' + code + (sig ? ' / ' + sig : '');
+      if (PYS.pid === cp.pid) PYS.pid = 0;
+      console.log('[pyapi] 进程已退出 code=' + code);
+    });
+    console.log('[pyapi] ' + PYS.lastAction + ' → 已拉起 pid=' + cp.pid +
+      '（' + (t.useW ? 'pythonw，无窗口' : 'python，无窗口') + '）');
+    // 20 秒后复查：还没监听端口就累计失败次数，连续 3 次后休 5 分钟
+    setTimeout(function () {
+      PY_SPAWNING = false;
+      pyPortAlive().then(function (alive) {
+        if (alive) { PY_FAILS = 0; return; }
+        PY_FAILS++;
+        if (PY_FAILS >= 3) {
+          console.log('[pyapi] 连续 ' + PY_FAILS + ' 次拉起失败，5 分钟内不再尝试。' +
+            '可手动排查：.venv\\Scripts\\python.exe -m pyapi --port ' + (PY_URL.port || 5100));
+        }
+      });
+    }, 20000);
+    resolve({ ok: true, pid: cp.pid });
   });
 }
+
+// 轮询等待端口释放，最多等 ms 毫秒
+function pyWaitDown(ms) {
+  const t0 = Date.now();
+  return new Promise(function (resolve) {
+    (function step() {
+      pyPortAlive().then(function (alive) {
+        if (!alive) return resolve(true);
+        if (Date.now() - t0 >= ms) return resolve(false);
+        setTimeout(step, 250);
+      });
+    })();
+  });
+}
+
+// 让 pyapi 自己优雅退出（pyapi 的 POST /shutdown）；老版本没有这个接口会返回 false
+function pyRequestShutdown() {
+  return new Promise(function (resolve) {
+    const req = http.request({
+      host: PY_URL.hostname, port: PY_URL.port || 80,
+      path: '/shutdown', method: 'POST', timeout: 3000,
+    }, function (r) {
+      r.on('data', function () { /* 丢弃 */ });
+      r.on('end', function () { resolve(r.statusCode === 200); });
+    });
+    req.on('error', function () { resolve(false); });
+    req.on('timeout', function () { req.destroy(new Error('timeout')); });
+    req.end();
+  });
+}
+
+// 兜底：按端口找 PID 强杀（仅 Windows）
+function pyKillByPort() {
+  return new Promise(function (resolve) {
+    if (process.platform !== 'win32') return resolve(0);
+    const port = String(PY_URL.port || 5100);
+    exec('netstat -ano -p tcp', { windowsHide: true }, function (err, out) {
+      if (err) return resolve(0);
+      let pid = 0;
+      String(out).split(/\r?\n/).forEach(function (ln) {
+        if (ln.indexOf(':' + port) < 0 || ln.indexOf('LISTENING') < 0) return;
+        const m = ln.trim().split(/\s+/);
+        const v = Number(m[m.length - 1]);
+        if (v > 0) pid = v;
+      });
+      if (!pid) return resolve(0);
+      exec('taskkill /F /PID ' + pid, { windowsHide: true }, function () { resolve(pid); });
+    });
+  });
+}
+
+// 停止 pyapi：先请求优雅退出，不行再按端口强杀
+function pyStop(reason) {
+  if (PY_STOPPING) return Promise.resolve({ ok: false, error: '正在停止中，请稍候' });
+  const tag = reason || '手动停止';
+  PY_STOPPING = true;
+
+  function finish(msg) {
+    PY_STOPPING = false;
+    const ok = msg.indexOf('失败') < 0;
+    if (ok) { PYS.pid = 0; PYS.lastStop = pyStamp(new Date()); }
+    PYS.lastAction = tag;
+    console.log('[pyapi] ' + tag + ' → ' + msg);
+    return { ok: ok, message: msg };
+  }
+
+  return pyPortAlive().then(function (alive) {
+    if (!alive) return finish('本来就没在运行');
+    return pyRequestShutdown().then(function (asked) {
+      return pyWaitDown(6000).then(function (down) {
+        if (down) return finish('已停止' + (asked ? '（pyapi 自行退出）' : '（进程已退出）'));
+        return pyKillByPort().then(function (pid) {
+          return pyWaitDown(5000).then(function (d2) {
+            return finish(d2 ? '已强制停止 pid=' + pid : '停止失败：端口仍被占用');
+          });
+        });
+      });
+    });
+  });
+}
+
+// 供页面/API 查询的完整状态
+function pyapiState() {
+  return pyPortAlive().then(function (alive) {
+    return {
+      ok: true,
+      alive: alive,
+      autostart: PYS.autostart,
+      autostartEnv: PY_AUTOSTART_ENV,   // false = 被环境变量强制关闭
+      pid: alive ? (PYS.pid || null) : 0,
+      base: PY,
+      target: pySpawnTarget(),
+      state: {
+        lastStart: PYS.lastStart, lastStop: PYS.lastStop,
+        lastExit: PYS.lastExit, lastAction: PYS.lastAction || null, fails: PY_FAILS,
+      },
+      now: pyStamp(new Date()),
+    };
+  });
+}
+
+// 守护：autostart 关闭或被环境变量禁用时，绝不自动拉起
+function ensurePy(reason) {
+  if (!PY_AUTOSTART_ENV || !PYS.autostart || PY_STOPPING) return;
+  pyPortAlive().then(function (alive) {
+    if (alive) { PY_SPAWNING = false; PY_FAILS = 0; return; }
+    if (PY_SPAWNING) return;
+    const wait = PY_FAILS >= 3 ? PY_BACKOFF_MS : PY_RETRY_MS;
+    if (Date.now() - PY_SPAWN_AT < wait) return;
+    PY_SPAWNING = true;
+    pyStart(reason || '自动拉起');
+  });
+}
+
+loadPyState();
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log('fupan platform  http://127.0.0.1:' + PORT);
   console.log('python        ' + PY_BIN);
-  pyProbe().then(function (py) {
-    console.log('pyapi ' + PY + ' → ' + (py.ok ? 'ok' : '未启动'));
-    if (!py.ok) ensurePy();
+  // 用端口探活而不是 /health：/health 带 MySQL 统计，要 9~10 秒，启动瞬间容易误报「未启动」
+  pyPortAlive().then(function (alive) {
+    console.log('pyapi ' + PY + ' → ' + (alive ? 'ok' : '未启动'));
+    if (!alive) ensurePy('启动时探活失败');
   });
   setInterval(ensurePy, 30000);
 });
