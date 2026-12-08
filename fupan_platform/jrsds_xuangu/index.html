@@ -314,11 +314,12 @@
 </main>
 
 <script src="fields.js"></script>
-<script src="snapshot.js"></script>
 <script src="lists.js"></script>
 <script src="sectors.js"></script>
 <script>
-(function(){
+/* 主脚本包成函数：个股快照（14MB）改为 fetch('snapshot.json') 异步取，
+   拿到数据后再执行。这样 HTML 立刻可渲染，不再被巨型同步脚本阻塞。 */
+function __xqMain(){
   'use strict';
 
   var FIELDS = window.FIELDS || [];
@@ -1679,6 +1680,70 @@
       rows: function(){ return LAST_ROWS; }
     });
   }
+}
+
+// ---------- 数据装载 ----------
+// 优先 snapshot.json（JSON.parse ≈0.8s），没有则回退 snapshot.js
+// （V8 编译 14MB 巨型对象字面量 ≈2.3s，老构建仍能用）。
+// 失败会带时间戳重试，不会停在空白页。
+(function loadSnapshotData(){
+  var tries = 0;
+  var usedJs = false;
+
+  function ready(p){
+    window.SNAPSHOT = p || window.SNAPSHOT || { rows: [] };
+    window.__xqDataLoaded = true;
+    // 数据到手就把重试计数清零，下次打开页面从干净状态开始
+    try {
+      sessionStorage.removeItem('xq_boot_retry');
+      sessionStorage.removeItem('xq_data_retry');
+    } catch (e) { /* 忽略 */ }
+    __xqMain();
+  }
+
+  function note(html){
+    var tw = document.getElementById('tablewrap');
+    if (tw) tw.innerHTML = '<div class="rnote">' + html + '</div>';
+  }
+
+  function viaJs(){
+    usedJs = true;
+    var s = document.createElement('script');
+    s.src = 'snapshot.js?t=' + Date.now();
+    s.onload = function(){ ready(window.SNAPSHOT || { rows: [] }); };
+    s.onerror = function(){ retry('快照脚本加载失败'); };
+    document.head.appendChild(s);
+  }
+
+  function retry(why){
+    tries += 1;
+    if (tries > 3){
+      ready({ rows: [] });            // 交给页面内的空数据提示/重试逻辑
+      return;
+    }
+    note('<b>' + why + '</b>正在自动重试（第 ' + tries + ' 次）…');
+    setTimeout(usedJs ? viaJs : loadJson, tries === 1 ? 1500 : 5000);
+  }
+
+  function loadJson(){
+    // 不带 ?t= 时间戳：服务端用 ETag 校验，数据没变直接 304，不再重传 14MB
+    fetch('snapshot.json', { cache: 'no-cache' })
+      .then(function(r){
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(p){
+        if (!p || !p.rows || !p.rows.length) throw new Error('快照为空');
+        ready(p);
+      })
+      .catch(function(){
+        if (!usedJs) { viaJs(); return; }   // 老构建没有 snapshot.json
+        retry('快照数据加载失败');
+      });
+  }
+
+  note('<b>正在加载个股快照…</b>');
+  loadJson();
 })();
 </script>
 </body>

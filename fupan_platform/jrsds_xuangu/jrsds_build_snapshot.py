@@ -551,10 +551,32 @@ def main():
     if not rows:
         print('[ERROR] 快照为空（stock_data 下没有可用日线），保留上一份 snapshot.js', file=sys.stderr)
         raise SystemExit(1)
-    # 输出 .js 时自动包成浏览器可直接引用的全局变量
-    # 原子写：先写 .tmp 再 os.replace。snapshot.js 有 14MB，直接覆盖写会让
-    # 期间打开/刷新页面的浏览器读到半截文件（SNAPSHOT 未定义 → 选股页空白）。
+    # ---- 数值瘦身 ----
+    # pandas 算出来的浮点常带 15~16 位小数（如 12.34567890123456），前端只显示 2 位，
+    # 这些尾数既占体积又拖慢浏览器解析。统一收敛到 4 位；NaN/Inf 一律转成 None，
+    # 因为它们不是合法 JSON，浏览器的 JSON.parse 会直接抛错。
+    def slim(v):
+        if isinstance(v, float):
+            if v != v or v in (float('inf'), float('-inf')):
+                return None
+            return round(v, 4)
+        return v
+
+    for r in rows:
+        r['v'] = {k: slim(x) for k, x in r['v'].items()}
+
     as_js = args.out.lower().endswith('.js')
+    # 同时输出两份（都是原子写：先写 .tmp 再 os.replace）
+    #   snapshot.json —— 前端 fetch + JSON.parse。同样是 14MB，V8 编译
+    #                    `window.SNAPSHOT={...}` 这种巨型对象字面量要 2.3s，
+    #                    而 JSON.parse 只要 0.8s，且不会阻塞整页解析。
+    #   snapshot.js   —— window.SNAPSHOT=...，服务端 loadSnapshot 与 lists.html 继续用。
+    if as_js:
+        json_out = os.path.splitext(args.out)[0] + '.json'
+        json_tmp = json_out + '.tmp'
+        with open(json_tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
+        os.replace(json_tmp, json_out)
     temp = args.out + '.tmp'
     with open(temp, 'w', encoding='utf-8') as f:
         if as_js:
@@ -567,6 +589,8 @@ def main():
     print(f'stocks={len(rows)}  snapshot_date={snap_date}  latest_daily={latest}  elapsed={time.time()-t0:.0f}s')
     print('date histogram (top10):', payload['dateHistogram'])
     print('size:', os.path.getsize(args.out))
+    if as_js:
+        print('json:', os.path.splitext(args.out)[0] + '.json', os.path.getsize(os.path.splitext(args.out)[0] + '.json'))
 
     # ---- 另存一份时序数据，供服务端公式引擎使用 ----
     if args.series:

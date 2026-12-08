@@ -150,16 +150,28 @@ http.createServer((req, res) => {
 
   const file = path.join(root, urlPath === '/' ? 'index.html' : urlPath);
   if (!file.startsWith(root)) { res.writeHead(403).end('forbidden'); return; }
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404).end('not found'); return; }
-    // snapshot.js/sectors.js 会随每日更新重建：禁用缓存，避免浏览器一直用旧/半写副本
-    res.writeHead(200, {
-      'Content-Type': types[path.extname(file)] || 'application/octet-stream',
-      'Content-Length': buf.length,
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0',
+  fs.stat(file, (statErr, st) => {
+    if (statErr) { res.writeHead(404).end('not found'); return; }
+    const ext = path.extname(file);
+    // snapshot.json/snapshot.js 会随每日更新重建，但重建是原子替换的；
+    // 用 ETag 校验（mtime+size），没变就 304，避免每次进页面重传 14MB，
+    // 变了（重建后）就重新下发，既快又不会拿到旧/半写副本。
+    const etag = 'W/"' + Math.floor(st.mtimeMs).toString(16) + '-' + st.size.toString(16) + '"';
+    if (ext !== '.html' && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' }).end();
+      return;
+    }
+    fs.readFile(file, (err, buf) => {
+      if (err) { res.writeHead(404).end('not found'); return; }
+      res.writeHead(200, {
+        'Content-Type': types[ext] || 'application/octet-stream',
+        'Content-Length': buf.length,
+        'ETag': etag,
+        'Cache-Control': ext === '.html' ? 'no-store, no-cache, must-revalidate' : 'no-cache',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+      });
+      res.end(buf);
     });
-    res.end(buf);
   });
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port));

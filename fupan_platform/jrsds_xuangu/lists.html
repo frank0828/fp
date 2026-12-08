@@ -90,9 +90,11 @@
   </section>
 </main>
 
-<script src="snapshot.js"></script>
 <script>
-(function(){
+/* 快照（14MB）改成 fetch('snapshot.json') 异步取：JSON.parse 约 0.7s，
+   比让 V8 编译 `window.SNAPSHOT={...}` 巨型对象字面量（约 2.3s）快很多，
+   而且不阻塞整页解析。 */
+function __lhMain(){
   'use strict';
 
   var API = '/api/lists';
@@ -515,6 +517,29 @@
   bind();
   load();
   loadDates();
+}
+
+(function loadSnapshotData(){
+  var usedJs = false;
+  function ready(p){
+    window.SNAPSHOT = p || window.SNAPSHOT || { rows: [] };
+    __lhMain();
+  }
+  function viaJs(){
+    usedJs = true;
+    var s = document.createElement('script');
+    s.src = 'snapshot.js?t=' + Date.now();
+    s.onload = function(){ ready(window.SNAPSHOT || { rows: [] }); };
+    s.onerror = function(){ ready({ rows: [] }); };
+    document.head.appendChild(s);
+  }
+  fetch('snapshot.json', { cache: 'no-cache' })
+    .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(p){
+      if (!p || !p.rows || !p.rows.length) throw new Error('empty');
+      ready(p);
+    })
+    .catch(function(){ if (!usedJs) viaJs(); else ready({ rows: [] }); });
 })();
 </script>
 </body>

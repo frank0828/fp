@@ -10,6 +10,7 @@ __pycache__/
 *.download
 data/
 fupan_platform/jrsds_xuangu/snapshot.js
+fupan_platform/jrsds_xuangu/snapshot.json
 fupan_platform/jrsds_xuangu/sectors.js
 fupan_platform/jrsds_xuangu/index_series.json
 fupan_platform/jrsds_xuangu/series.json

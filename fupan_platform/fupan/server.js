@@ -360,18 +360,32 @@ function proxyPy(req, res, targetPath) {
 }
 
 // 静态文件缓存策略：
-//   html/js/css 一律 no-store（改完代码刷新即生效，杜绝浏览器拿旧脚本）
-//   其它资源带 Last-Modified + no-cache，浏览器每次校验，未变返回 304
-const NO_STORE_EXT = new Set(['.html', '.htm', '.js', '.css']);
+//   html 一律 no-store（改完刷新即生效，杜绝浏览器拿旧页面）
+//   js/css/json 用 ETag + no-cache：每次向服务端校验，没变就 304。
+//   这条对 snapshot.json/snapshot.js（14MB）很关键：换页/重进选股页面
+//   不再重复下载整包。构建期是原子替换，mtime/size 一变 ETag 就变，
+//   不会拿到旧数据，也不会拿到半写文件。
+const NO_STORE_EXT = new Set(['.html', '.htm']);
+function etagOf(st) {
+  return 'W/"' + Math.floor(st.mtimeMs).toString(16) + '-' + st.size.toString(16) + '"';
+}
 function serveFile(req, res, file) {
   fs.stat(file, (statErr, st) => {
     if (statErr) { res.writeHead(404).end('not found'); return; }
     const ext = path.extname(file).toLowerCase();
     const noStore = NO_STORE_EXT.has(ext);
     const mtime = st.mtime.toUTCString();
-    if (!noStore && req.headers['if-modified-since'] === mtime) {
-      res.writeHead(304, { 'Last-Modified': mtime }).end();
-      return;
+    const etag = etagOf(st);
+    if (!noStore) {
+      const inm = req.headers['if-none-match'];
+      if (inm && inm === etag) {
+        res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' }).end();
+        return;
+      }
+      if (!inm && req.headers['if-modified-since'] === mtime) {
+        res.writeHead(304, { ETag: etag, 'Last-Modified': mtime, 'Cache-Control': 'no-cache' }).end();
+        return;
+      }
     }
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404).end('not found'); return; }
@@ -379,6 +393,7 @@ function serveFile(req, res, file) {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': buf.length,
         'Last-Modified': mtime,
+        'ETag': etag,
         'Cache-Control': noStore ? 'no-store, no-cache, must-revalidate' : 'no-cache',
         'Pragma': 'no-cache',
         'Expires': '0',
