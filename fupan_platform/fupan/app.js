@@ -10,6 +10,7 @@
       { id: 'bkhot', name: '板块热度', tag: '新' }
     ]},
     { grp: '选股', items: [
+      { id: 'autosel', name: '每日自动选股', tag: '新' },
       { id: 'xuangu', name: '策略选股', tag: '已通' },
       { id: 'techsel', name: '技术选股', tag: '新' },
       { id: 'northsel', name: '北向选股', tag: '新' },
@@ -295,6 +296,7 @@
     if (window.disposeAlert) window.disposeAlert();
     if (window.disposeSpirit) window.disposeSpirit();
     if (window.disposeBkhot) window.disposeBkhot();
+    if (window.disposeAutosel) window.disposeAutosel();
     if (window.disposeDailyjob) window.disposeDailyjob();
     if (window.disposeServerctl) window.disposeServerctl();
     mainEl.onclick = null;
@@ -309,6 +311,7 @@
       case 'limitup': pageLimitup(); break;
       case 'sectors': pageSectors(); break;
       case 'bkhot': if (window.pageBkhot) window.pageBkhot(); else pageTodo('板块热度', '模块未加载'); break;
+      case 'autosel': if (window.pageAutosel) window.pageAutosel(); else pageTodo('每日自动选股', '模块未加载'); break;
       case 'xuangu': pageFrame('/xuangu/', '策略选股'); break;
       case 'techsel': if (window.pageTechsel) window.pageTechsel(); else pageTodo('技术选股', '模块未加载'); break;
       case 'northsel': if (window.pageNorthsel) window.pageNorthsel(); else pageTodo('北向选股', '模块未加载'); break;

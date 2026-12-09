@@ -3,8 +3,18 @@
 (function () {
   'use strict';
 
-  var S = { d: null, busy: false, msg: '', poll: null, logAtBottom: true };
+  var S = { d: null, auto: null, autoErr: '', busy: false, msg: '', poll: null, logAtBottom: true };
   var active = false;
+
+  // 自动选股（每日更新的最后一环，结果落 autosel_results/latest.json）
+  var AUTO_STATUS = {
+    ok: ['正常输出', 'var(--ok)'],
+    degraded: ['降级输出（只给观察池）', 'var(--accent)'],
+    no_candidate: ['无合适标的（空输出合法）', 'var(--muted)'],
+    aborted: ['校验未通过，中止', 'var(--up)'],
+    skipped: ['非交易日跳过', 'var(--muted)'],
+    error: ['执行失败', 'var(--up)']
+  };
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -36,6 +46,14 @@
     h += '</div>';
     h += '<div class="kv" id="dj-kv"></div>';
     h += '<div class="dim" id="dj-note" style="margin-top:10px;font-size:11px;line-height:1.8"></div>';
+    h += '</div>';
+    h += '</div>';
+    h += '<div class="row" style="margin-bottom:10px">';
+    h += '<div class="card" style="flex:1;min-width:460px">';
+    h += '<h3>自动选股 · 明日推荐票 <em>每日更新最后一环，选下一个交易日的票</em></h3>';
+    h += '<div class="kv" id="dj-auto-kv"><div>状态<b>加载中…</b></div></div>';
+    h += '<div id="dj-auto-body" style="margin-top:8px"></div>';
+    h += '<div class="dim" id="dj-auto-note" style="margin-top:8px;font-size:11px;line-height:1.8"></div>';
     h += '</div>';
     h += '</div>';
     h += '<div class="card">';
@@ -107,6 +125,91 @@
     }
   }
 
+  function pct(v) {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    return (v > 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
+  }
+
+  function renderAuto() {
+    var kv = document.getElementById('dj-auto-kv');
+    var body = document.getElementById('dj-auto-body');
+    var note = document.getElementById('dj-auto-note');
+    if (!kv || !body) return;
+
+    if (S.autoErr) {
+      kv.innerHTML = '<div>接口<b style="color:var(--up)">不可用</b></div>';
+      body.innerHTML = '<div class="dim" style="font-size:11px">' + esc(S.autoErr) + '</div>';
+      if (note) note.innerHTML = '选股结果在 <b>fupan_platform\\autosel_results\\latest.html</b>，可直接双击查看。';
+      return;
+    }
+    var a = S.auto;
+    if (!a || !a.ok) {
+      kv.innerHTML = '<div>状态<b>暂无选股结果</b></div>';
+      body.innerHTML = '';
+      if (note) note.innerHTML = '先跑一次「每日更新」或手动执行 <b>python -m autosel</b> 生成结果。';
+      return;
+    }
+
+    var st = a.state || {};
+    var status = a.status || 'no_candidate';
+    var sMeta = AUTO_STATUS[status] || [status, 'var(--text)'];
+    var picks = a.picks || [];
+    var watch = a.watch || [];
+    var conf = st.confidence === 'high' ? '高' : (st.confidence === 'low' ? '低' : '中');
+    var bf = a.backfill || {};
+
+    kv.innerHTML =
+      '<div>交易日<b style="font-size:13px">' + esc(a.trade_date || '—') + '</b></div>' +
+      '<div>输出状态<b style="font-size:13px;color:' + sMeta[1] + '">' + esc(sMeta[0]) + '</b></div>' +
+      '<div>情绪温度<b style="font-size:13px">' + esc(st.score != null ? st.score : '—') + ' 分</b></div>' +
+      '<div>市场阶段<b style="font-size:13px">' + esc(st.state_cn || '—') + '</b></div>' +
+      '<div>置信度<b style="font-size:13px">' + esc(conf) + '</b></div>' +
+      '<div>推荐 / 观察<b style="font-size:13px">' + picks.length + ' / ' + watch.length + ' 只</b></div>' +
+      '<div>回填进度<b style="font-size:13px">' + esc(bf.filled || 0) + ' 已回填' +
+        (bf.pending ? ' · ' + bf.pending + ' 待回填' : '') + '</b></div>';
+
+    if (picks.length) {
+      var h = '<table style="width:100%;font-size:11.5px"><thead><tr>' +
+        '<th>级别</th><th>代码</th><th>名称</th><th>总分</th><th>收盘</th><th>涨跌</th>' +
+        '<th>主板块</th><th>命中</th></tr></thead><tbody>';
+      picks.slice(0, 10).forEach(function (p) {
+        h += '<tr><td>' + esc(p.grade) + '</td><td>' + esc(p.code) + '</td><td>' + esc(p.name) + '</td>' +
+          '<td>' + esc(p.score) + '</td><td>' + esc(p.close) + '</td>' +
+          '<td>' + pct(p.pct_chg) + '</td><td>' + esc(p.sector || '—') + '</td>' +
+          '<td>' + esc(p.hit_count || 0) + ' 条</td></tr>';
+      });
+      h += '</tbody></table>';
+      if (picks.length > 10) h += '<div class="dim" style="font-size:11px;margin-top:4px">另有 ' + (picks.length - 10) + ' 只，见完整报告</div>';
+      body.innerHTML = h;
+    } else {
+      body.innerHTML = '<div style="font-size:12px;line-height:1.8">' +
+        '<span style="color:var(--accent)">今日不输出可交易名单</span>' +
+        (a.reason ? '<br><span class="dim" style="font-size:11px">原因：' + esc(a.reason) + '</span>' : '') +
+        (watch.length ? '<br><span class="dim" style="font-size:11px">观察池 ' + watch.length + ' 只（待情绪转强后升为可买）</span>' : '') +
+        '</div>';
+    }
+
+    if (note) {
+      note.innerHTML = '下一步：明日开盘后自动回填溢价与胜率，按公式独立记账。<br>' +
+        '<a href="#/autosel" style="color:var(--accent)">查看完整选股报告 →</a>' +
+        '　结果文件：<b>autosel_results\\latest.html</b>';
+    }
+  }
+
+  function loadAuto() {
+    return fetch('/py/autosel/latest').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      if (d && d.ok === false) throw new Error(d.error || '接口返回失败');
+      S.auto = d; S.autoErr = '';
+      renderAuto();
+    }, function (e) {
+      S.auto = null; S.autoErr = '选股接口不可用（pyapi 未启动？）：' + e.message;
+      renderAuto();
+    });
+  }
+
   function load() {
     return fetch('/api/job').then(function (r) { return r.json(); }).then(function (d) {
       S.d = d;
@@ -163,7 +266,7 @@
       });
     };
 
-    if (refresh) refresh.onclick = function () { S.msg = ''; load(); };
+    if (refresh) refresh.onclick = function () { S.msg = ''; load(); loadAuto(); };
 
     if (en) en.onchange = function () {
       S.msg = en.checked ? '勾选后点「保存」生效' : '取消勾选后点「保存」停用';
@@ -177,6 +280,7 @@
     document.getElementById('main').innerHTML = shell();
     bind();
     load();
+    loadAuto();
     if (S.poll) clearInterval(S.poll);
     S.poll = setInterval(function () { if (active) load(); }, 5000);
   };

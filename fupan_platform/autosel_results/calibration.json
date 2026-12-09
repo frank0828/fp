@@ -1,0 +1,166 @@
+{
+  "updated_at": "2026-12-08T18:37:30",
+  "version": "1.0.0",
+  "weights": {
+    "主信号 · 防过热+加速": 1.0,
+    "五项共振选股": 1.0
+  },
+  "paused": [],
+  "stats": {
+    "overall": {
+      "n": 20,
+      "win_rate": 1.0,
+      "avg_premium": 0.0527,
+      "avg_max_gain": 0.0635,
+      "max_drawdown": -0.0342,
+      "limit_up_rate": 0.15,
+      "invalidate_rate": 0.25
+    },
+    "overall_w20": {
+      "n": 20,
+      "win_rate": 1.0,
+      "avg_premium": 0.0527,
+      "avg_max_gain": 0.0635,
+      "max_drawdown": -0.0342,
+      "limit_up_rate": 0.15,
+      "invalidate_rate": 0.25
+    },
+    "by_formula": {
+      "主信号 · 防过热+加速": {
+        "all": {
+          "n": 20,
+          "win_rate": 1.0,
+          "avg_premium": 0.0527,
+          "avg_max_gain": 0.0635,
+          "max_drawdown": -0.0342,
+          "limit_up_rate": 0.15,
+          "invalidate_rate": 0.25
+        },
+        "w20": {
+          "n": 20,
+          "win_rate": 1.0,
+          "avg_premium": 0.0527,
+          "avg_max_gain": 0.0635,
+          "max_drawdown": -0.0342,
+          "limit_up_rate": 0.15,
+          "invalidate_rate": 0.25
+        },
+        "w40": {
+          "n": 20,
+          "win_rate": 1.0,
+          "avg_premium": 0.0527,
+          "avg_max_gain": 0.0635,
+          "max_drawdown": -0.0342,
+          "limit_up_rate": 0.15,
+          "invalidate_rate": 0.25
+        },
+        "w60": {
+          "n": 20,
+          "win_rate": 1.0,
+          "avg_premium": 0.0527,
+          "avg_max_gain": 0.0635,
+          "max_drawdown": -0.0342,
+          "limit_up_rate": 0.15,
+          "invalidate_rate": 0.25
+        }
+      },
+      "五项共振选股": {
+        "all": {
+          "n": 7,
+          "win_rate": 1.0,
+          "avg_premium": 0.0701,
+          "avg_max_gain": 0.0854,
+          "max_drawdown": -0.0294,
+          "limit_up_rate": 0.286,
+          "invalidate_rate": 0.0
+        },
+        "w20": {
+          "n": 7,
+          "win_rate": 1.0,
+          "avg_premium": 0.0701,
+          "avg_max_gain": 0.0854,
+          "max_drawdown": -0.0294,
+          "limit_up_rate": 0.286,
+          "invalidate_rate": 0.0
+        },
+        "w40": {
+          "n": 7,
+          "win_rate": 1.0,
+          "avg_premium": 0.0701,
+          "avg_max_gain": 0.0854,
+          "max_drawdown": -0.0294,
+          "limit_up_rate": 0.286,
+          "invalidate_rate": 0.0
+        },
+        "w60": {
+          "n": 7,
+          "win_rate": 1.0,
+          "avg_premium": 0.0701,
+          "avg_max_gain": 0.0854,
+          "max_drawdown": -0.0294,
+          "limit_up_rate": 0.286,
+          "invalidate_rate": 0.0
+        }
+      }
+    },
+    "by_state": {
+      "attack": {
+        "n": 20,
+        "win_rate": 1.0,
+        "avg_premium": 0.0527,
+        "avg_max_gain": 0.0635,
+        "max_drawdown": -0.0342,
+        "limit_up_rate": 0.15,
+        "invalidate_rate": 0.25
+      }
+    },
+    "sample": 20
+  },
+  "baseline": {
+    "trade_date": "2026-12-02",
+    "score": 72.8,
+    "state": "diverge",
+    "subs": [
+      {
+        "key": "limit_up",
+        "name": "涨停家数",
+        "weight": 0.25,
+        "raw": 84.0,
+        "pct": 78.0,
+        "inverted": false
+      },
+      {
+        "key": "premium",
+        "name": "昨涨停溢价",
+        "weight": 0.3,
+        "raw": 2.96,
+        "pct": 78.0,
+        "inverted": false
+      },
+      {
+        "key": "height",
+        "name": "连板高度",
+        "weight": 0.2,
+        "raw": 5.0,
+        "pct": 74.4,
+        "inverted": false
+      },
+      {
+        "key": "breadth",
+        "name": "市场广度",
+        "weight": 0.15,
+        "raw": 68.22,
+        "pct": 76.0,
+        "inverted": false
+      },
+      {
+        "key": "broken",
+        "name": "炸板率(反向)",
+        "weight": 0.1,
+        "raw": 49.38,
+        "pct": 63.6,
+        "inverted": true
+      }
+    ]
+  }
+}

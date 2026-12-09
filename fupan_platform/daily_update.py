@@ -616,6 +616,41 @@ def finish_build(root, years, limit, status):
     status["index_last_date"] = health.get("index_last_date")
 
 
+def run_autosel(root, trade_date, status):
+    """每日更新的最后一环：自动选股（L0~L6）。
+
+    走到这里数据已经全部落地，选股失败只记告警并写进状态文件，
+    不回滚、不阻断主流程 —— 数据更新的价值远大于当天的一份名单。
+    """
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    try:
+        logging.info("开始自动选股：%s", trade_date or "面板最新交易日")
+        from autosel import run as autosel_run
+        result = autosel_run(trade_date)
+        state = result.get("state") or {}
+        status["autosel"] = {
+            "status": result.get("status"),
+            "trade_date": result.get("trade_date"),
+            "state": state.get("state_cn"),
+            "score": state.get("score"),
+            "confidence": state.get("confidence"),
+            "picks": len(result.get("picks") or []),
+            "watch": len(result.get("watch") or []),
+            "reason": result.get("reason") or result.get("error"),
+            "report": (result.get("paths") or {}).get("latest_html"),
+        }
+        logging.info("自动选股完成：%s（%s / %s 分），推荐 %d 只，观察池 %d 只",
+                     result.get("status"), state.get("state_cn"), state.get("score"),
+                     status["autosel"]["picks"], status["autosel"]["watch"])
+        return result
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("自动选股失败（不影响本轮数据更新）：%s", exc)
+        logging.debug(traceback.format_exc())
+        status["autosel"] = {"status": "error", "error": str(exc)}
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lookback-days", type=int, default=10)
@@ -623,6 +658,7 @@ def main():
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--skip-members", action="store_true", help="跳过成分股快照更新（Tushare 额度用尽时使用）")
     parser.add_argument("--resume-from-build", action="store_true", help="跳过行情抓取/成分股/导出，直接用本地数据重算产物")
+    parser.add_argument("--skip-autosel", action="store_true", help="跳过最后一环的自动选股")
     args = parser.parse_args()
     if args.lookback_days < 1:
         parser.error("--lookback-days 必须大于 0")
@@ -650,6 +686,11 @@ def main():
                 status["mode"] = "resume-build"
                 logging.info("跳过行情抓取、成分股与导出，直接用本地数据重算构建产物")
                 finish_build(root, args.years, args.limit, status)
+                # 重算产物后目录里已经是新数据，自动选股跟着重跑一次
+                if args.skip_autosel:
+                    status["autosel"] = {"status": "skipped"}
+                else:
+                    run_autosel(root, None, status)
                 status["ok"] = True
                 logging.info("构建产物重算完成")
                 return 0
@@ -704,6 +745,12 @@ def main():
                 status["moneyflow"] = refresh_moneyflow(dates[-1], client)
             except Exception as exc:  # noqa: BLE001
                 logging.warning("资金流快照更新失败（板块热度将沿用旧快照）：%s", exc)
+            # 最后一环：自动选股（选明天要买的票），失败只告警
+            if args.skip_autosel:
+                logging.warning("按参数跳过自动选股")
+                status["autosel"] = {"status": "skipped"}
+            else:
+                run_autosel(root, dates[-1], status)
             status["ok"] = True
             logging.info("每日更新和全部参数计算完成")
     except Timeout:

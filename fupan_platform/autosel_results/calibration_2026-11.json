@@ -1,0 +1,47 @@
+{
+  "trade_date": "2026-11-27",
+  "score": 96.4,
+  "state": "attack",
+  "subs": [
+    {
+      "key": "limit_up",
+      "name": "涨停家数",
+      "weight": 0.25,
+      "raw": 439.0,
+      "pct": 100.0,
+      "inverted": false
+    },
+    {
+      "key": "premium",
+      "name": "昨涨停溢价",
+      "weight": 0.3,
+      "raw": 5.66,
+      "pct": 98.4,
+      "inverted": false
+    },
+    {
+      "key": "height",
+      "name": "连板高度",
+      "weight": 0.2,
+      "raw": 6.0,
+      "pct": 85.6,
+      "inverted": false
+    },
+    {
+      "key": "breadth",
+      "name": "市场广度",
+      "weight": 0.15,
+      "raw": 96.52,
+      "pct": 100.0,
+      "inverted": false
+    },
+    {
+      "key": "broken",
+      "name": "炸板率(反向)",
+      "weight": 0.1,
+      "raw": 25.9,
+      "pct": 2.0,
+      "inverted": true
+    }
+  ]
+}

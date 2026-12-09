@@ -13,7 +13,7 @@ import time
 from flask import Flask, Response, jsonify, request
 
 from . import bootstrap, EXTERNAL_DATA_ROOT, db
-from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu
+from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel
 from .services.scan import Busy
 
 APP_VERSION = '1.0'
@@ -251,6 +251,33 @@ def techsel_progress():
 @app.get('/techsel/results')
 def techsel_results():
     return call(techsel.results)
+
+
+# ---------- 每日自动选股：读 autosel_results（选股在每日更新最后一环跑） ----------
+
+@app.get('/autosel/meta')
+def autosel_meta():
+    return call(autosel.meta)
+
+
+@app.get('/autosel/latest')
+def autosel_latest():
+    return call(autosel.latest)
+
+
+@app.get('/autosel/history')
+def autosel_history():
+    return call(autosel.history, arg('limit', 40))
+
+
+@app.get('/autosel/day')
+def autosel_day():
+    return call(autosel.day, arg('date'))
+
+
+@app.get('/autosel/ledger')
+def autosel_ledger():
+    return call(autosel.ledger)
 
 
 # ---------- 北向选股：A6 陆股通 18 条的季度口径 ----------
