@@ -41,9 +41,16 @@
         }
         if (d && d.ok === undefined) d.ok = r.ok;
         if (!r.ok && !d.error) d.error = 'HTTP ' + r.status;
+        // 404 = pyapi 活着但没有这条路由，说明进程还是更新代码之前启的那个
+        if (r.status === 404 && d.ok === false) {
+          d.error = '接口 404：pyapi 是更新代码之前启动的旧进程（新路由只在启动时注册，热更新无效）。' +
+            '请到「运维 → 服务控制」点「重启」，再回来刷新。';
+        }
         return d;
       });
-    }, function (e) { return { ok: false, error: '请求失败：' + e.message }; });
+    }, function (e) {
+      return { ok: false, error: '请求失败（pyapi 未启动？到「运维 → 服务控制」点「启动」）：' + e.message };
+    });
   }
 
   // ---------- 片段 ----------

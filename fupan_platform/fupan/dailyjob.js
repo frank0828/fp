@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var S = { d: null, auto: null, autoErr: '', busy: false, msg: '', poll: null, logAtBottom: true };
+  var S = { d: null, auto: null, autoErr: '', autoErrKind: '', busy: false, msg: '', poll: null, logAtBottom: true };
   var active = false;
 
   // 自动选股（每日更新的最后一环，结果落 autosel_results/latest.json）
@@ -137,9 +137,15 @@
     if (!kv || !body) return;
 
     if (S.autoErr) {
+      var stale = S.autoErrKind === 'stale';
       kv.innerHTML = '<div>接口<b style="color:var(--up)">不可用</b></div>';
-      body.innerHTML = '<div class="dim" style="font-size:11px">' + esc(S.autoErr) + '</div>';
-      if (note) note.innerHTML = '选股结果在 <b>fupan_platform\\autosel_results\\latest.html</b>，可直接双击查看。';
+      body.innerHTML = '<div style="font-size:11.5px;line-height:1.9">' + (stale
+        ? '<span style="color:var(--accent)">HTTP 404：pyapi 还是更新代码之前启动的那个进程</span>' +
+          '（新接口只在进程启动时注册，热更新无效）。<br>修：左侧「运维 → 服务控制」点 <b>重启</b>，再点本页「刷新」。'
+        : '<span style="color:var(--accent)">连不上 pyapi（未启动或端口不通）</span>。<br>' +
+          '修：左侧「运维 → 服务控制」点 <b>启动</b>，再点本页「刷新」。') +
+        '<br><span class="dim">原始错误：' + esc(S.autoErr) + '</span></div>';
+      if (note) note.innerHTML = '选股结果文件：<b>fupan_platform\\autosel_results\\latest.html</b>，可直接双击查看。';
       return;
     }
     var a = S.auto;
@@ -198,14 +204,20 @@
 
   function loadAuto() {
     return fetch('/py/autosel/latest').then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      // 404 = pyapi 活着但没有这条路由，说明进程还是更新代码之前启的那个
+      if (r.status === 404) { var e = new Error('HTTP 404'); e.kind = 'stale'; throw e; }
+      if (!r.ok) { var e2 = new Error('HTTP ' + r.status); e2.kind = 'down'; throw e2; }
       return r.json();
     }).then(function (d) {
-      if (d && d.ok === false) throw new Error(d.error || '接口返回失败');
-      S.auto = d; S.autoErr = '';
+      if (d && d.ok === false) {
+        var e3 = new Error(d.error || '接口返回失败'); e3.kind = 'down'; throw e3;
+      }
+      S.auto = d; S.autoErr = ''; S.autoErrKind = '';
       renderAuto();
     }, function (e) {
-      S.auto = null; S.autoErr = '选股接口不可用（pyapi 未启动？）：' + e.message;
+      S.auto = null;
+      S.autoErrKind = e.kind || 'down';
+      S.autoErr = e.message || String(e);
       renderAuto();
     });
   }
