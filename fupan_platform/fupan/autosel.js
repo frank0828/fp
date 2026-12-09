@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var S = { data: null, meta: null, date: '', err: null };
+  var S = { data: null, meta: null, date: '', err: null, ledger: null };
 
   var STATUS_CN = {
     ok: '正常出单', no_candidate: '无符合条件标的', degraded: '降级输出（只给观察池）',
@@ -171,7 +171,63 @@
       });
       h += '</tbody></table>';
     }
+    h += ledgerTable();
     return h + '</div>';
+  }
+
+  function pct(v) {
+    if (v === null || v === undefined || v === '') return '—';
+    var n = Number(v) * 100;
+    return isNaN(n) ? '—' : n.toFixed(2);
+  }
+
+  // 回填明细：把 ledger.jsonl 每一条摆开，聚合数字才能被核对
+  function ledgerTable() {
+    if (!S.ledger) return '<div class="dim" style="margin-top:10px">正在读取台账明细…</div>';
+    var all = S.ledger.items || [];
+    if (!all.length) {
+      return '<div class="dim" style="margin-top:10px">台账为空：还没有跑过选股，或没有历史名单。</div>';
+    }
+    var rows = all.filter(function (r) { return r.close_premium != null; });
+    var daySet = {};
+    all.forEach(function (r) { if (r.date) daySet[r.date] = 1; });
+    var nd = Object.keys(daySet).length;
+
+    var h = '<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">';
+    // 口径 + 样本集中度：单日样本的胜率没有统计意义，必须写在明面上
+    h += '<div class="dim" style="font-size:11px;line-height:1.9">' +
+      '<b>口径</b>：入选价 = 名单当日收盘价；收盘溢价 = T+1 收盘 / 入选价 - 1（≠ 次日开盘买入的收益）；' +
+      '开盘溢价 = T+1 开盘 / 入选价 - 1；最高/最低 = T+1 最高/最低 / 入选价 - 1；' +
+      '失效 = T+1 收盘跌破 MA20，或较入选价回落 ≥ 5%。' +
+      '<br><b>样本</b>：台账 ' + all.length + ' 条，其中 ' + rows.length + ' 条已回填，覆盖 <b>' + nd + '</b> 个交易日。' +
+      (nd <= 1 ? '<span style="color:var(--accent)"> 只覆盖 1 个交易日——同一天的名单同涨同跌（高度相关），' +
+        '样本量要按「交易日」算而不是按「只数」算，因此这里的胜率/溢价只代表那一天，不能外推。</span>' : '') +
+      '</div>';
+    rows.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (b.close_premium || 0) - (a.close_premium || 0);
+    });
+    h += '<div style="overflow:auto;max-height:420px;margin-top:8px">';
+    h += '<table style="min-width:1240px;white-space:nowrap"><thead><tr>' +
+      '<th>入选日</th><th>代码</th><th>名称</th><th>级别</th><th>总分</th><th>入选价</th>' +
+      '<th>开盘%</th><th>收盘%</th><th>最高%</th><th>最低%</th><th>涨停</th><th>失效</th>' +
+      '<th>3日%</th><th>5日%</th><th>板块</th><th>命中公式</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      h += '<tr><td>' + esc(r.date) + '</td><td>' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
+        '<td>' + esc(GRADE_CN[r.grade] || r.grade || '') + '</td><td>' + num(r.score, 1) + '</td>' +
+        '<td>' + num(r.entry_close, 2) + '</td>' +
+        '<td class="' + sgn(r.open_premium) + '">' + pct(r.open_premium) + '</td>' +
+        '<td class="' + sgn(r.close_premium) + '"><b>' + pct(r.close_premium) + '</b></td>' +
+        '<td class="' + sgn(r.max_gain) + '">' + pct(r.max_gain) + '</td>' +
+        '<td class="' + sgn(r.max_dd) + '">' + pct(r.max_dd) + '</td>' +
+        '<td>' + (r.limit_up ? '是' : '') + '</td><td>' + (r.invalidated ? '是' : '') + '</td>' +
+        '<td class="' + sgn(r.premium_3d) + '">' + pct(r.premium_3d) + '</td>' +
+        '<td class="' + sgn(r.premium_5d) + '">' + pct(r.premium_5d) + '</td>' +
+        '<td class="dim">' + esc(r.sector || '—') + '</td>' +
+        '<td class="dim">' + esc((r.formulas || []).join('/')) + '</td></tr>';
+    });
+    h += '</tbody></table></div></div>';
+    return h;
   }
 
   function render() {
@@ -239,6 +295,10 @@
       S.err = d.ok ? null : (d.error || '加载失败');
       if (d.ok) S.data = d;
       render();
+      // 明细单独拉：台账坏了也不至于把整页拖黑
+      return py('/autosel/ledger').then(function (lg) {
+        if (lg && lg.ok) { S.ledger = lg; render(); }
+      });
     });
   }
 
