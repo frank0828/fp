@@ -21,6 +21,9 @@ fupan_platform/jrsds_xuangu/results/
 # 自动选股：最新快照与逐日留档可重算，不入库；台账/校准/状态历史是累积状态，保留
 fupan_platform/autosel_results/latest.*
 fupan_platform/autosel_results/history/
+fupan_platform/autosel_results/history_backtest/
+# 本地临时截图
+screenshot_*.png
 fupan_platform/fupan/_daily_job.json
 fupan_platform/fupan/_pyapi.json
 fupan_platform/fupan/_pyapi.off
