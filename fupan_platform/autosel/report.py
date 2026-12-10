@@ -69,17 +69,21 @@ def _status_class(status):
             "aborted": "bad", "skipped": "mut"}.get(status, "mut")
 
 
-def _paths(trade_date):
+def _paths(trade_date, backtest=False):
+    """回测只写 history_backtest/，绝不覆盖 latest.* 与实盘 history/。"""
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    history = config.RESULTS_DIR / "history"
+    history = (config.HISTORY_BACKTEST_DIR if backtest
+               else config.RESULTS_DIR / "history")
     history.mkdir(parents=True, exist_ok=True)
-    return {
-        "latest_json": config.RESULTS_DIR / "latest.json",
-        "latest_html": config.RESULTS_DIR / "latest.html",
+    out = {
         "day_json": history / ("%s.json" % trade_date),
         "day_csv": history / ("%s.csv" % trade_date),
         "day_html": history / ("%s.html" % trade_date),
     }
+    if not backtest:
+        out["latest_json"] = config.RESULTS_DIR / "latest.json"
+        out["latest_html"] = config.RESULTS_DIR / "latest.html"
+    return out
 
 
 def _write_atomic(path, text):
@@ -88,10 +92,11 @@ def _write_atomic(path, text):
     os.replace(temp, path)
 
 
-def _watch_changes(payload):
+def _watch_changes(payload, backtest=False):
     """与上一交易日的观察池比对，给出新增/移出。"""
     trade_date = payload.get("trade_date") or ""
-    history = config.RESULTS_DIR / "history"
+    history = (config.HISTORY_BACKTEST_DIR if backtest
+               else config.RESULTS_DIR / "history")
     previous = None
     if history.exists():
         for path in sorted(history.glob("*.json"), reverse=True):
@@ -274,21 +279,24 @@ def append_state_history(state):
     _write_atomic(path, "".join(lines))
 
 
-def save(payload):
+def save(payload, backtest=False):
     trade_date = payload.get("trade_date") or "unknown"
     payload.setdefault("generated_at", datetime.now().isoformat(timespec="seconds"))
+    payload.setdefault("mode", "backtest" if backtest else "live")
     payload["version"] = config.VERSION
-    payload["watch_changes"] = _watch_changes(payload)
+    payload["watch_changes"] = _watch_changes(payload, backtest)
     payload["status_text"] = STATUS_CN.get(payload.get("status"), payload.get("status"))
 
-    paths = _paths(trade_date)
+    paths = _paths(trade_date, backtest)
     text = json.dumps(payload, ensure_ascii=False, indent=2)
-    _write_atomic(paths["latest_json"], text)
     _write_atomic(paths["day_json"], text)
     write_csv(paths["day_csv"], (payload.get("picks") or []) + (payload.get("watch") or []))
     html = render_html(payload)
-    _write_atomic(paths["latest_html"], html)
     _write_atomic(paths["day_html"], html)
-    if payload.get("state"):
-        append_state_history(payload["state"])
+    # latest / state_history 只服务实盘；回测碰了会让首页显示一个历史日期
+    if not backtest:
+        _write_atomic(paths["latest_json"], text)
+        _write_atomic(paths["latest_html"], html)
+        if payload.get("state"):
+            append_state_history(payload["state"])
     return {key: str(value) for key, value in paths.items()}

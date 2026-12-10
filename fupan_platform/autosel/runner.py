@@ -124,21 +124,26 @@ def _base_payload(trade_date):
     }
 
 
-def run(trade_date=None, skip_backfill=False):
-    """跑一轮自动选股，返回输出契约（同时落盘 latest.json / latest.html）。"""
+def run(trade_date=None, skip_backfill=False, backtest=False):
+    """跑一轮自动选股，返回输出契约（同时落盘 latest.json / latest.html）。
+
+    backtest=True 用于补跑历史日期：台账、校准、输出全部走 *_backtest 副本，
+    不覆盖 latest、不动实盘公式权重。
+    """
     t0 = time.monotonic()
+    backfill.use_backtest(backtest)
     meta = panel.meta()
     if not meta.get("ok"):
         payload = _base_payload(panel.norm_date(trade_date) or "")
         payload.update(status="aborted", error=meta.get("error"))
-        return report_payload(payload)
+        return report_payload(payload, backtest=backtest)
 
     days = panel.trading_days()
     target = panel.norm_date(trade_date) or (days[-1] if days else "")
     if target not in days:
         payload = _base_payload(target)
         payload.update(status="skipped", reason="%s 不是面板中的交易日" % (target or "未知"))
-        return report_payload(payload, write=False)
+        return report_payload(payload, write=False, backtest=backtest)
 
     payload = _base_payload(target)
     try:
@@ -218,17 +223,17 @@ def run(trade_date=None, skip_backfill=False):
         else:
             payload["status"] = "ok"
             payload["reason"] = ""
-        return report_payload(payload)
+        return report_payload(payload, backtest=backtest)
 
     except Abort as exc:
         payload.update(status="aborted", error=str(exc))
-        return report_payload(payload)
+        return report_payload(payload, backtest=backtest)
     except Exception as exc:  # noqa: BLE001
         payload.update(status="aborted", error="%s: %s" % (type(exc).__name__, exc))
-        return report_payload(payload)
+        return report_payload(payload, backtest=backtest)
 
 
-def report_payload(payload, write=True):
+def report_payload(payload, write=True, backtest=False):
     """补空字段并落盘；写盘失败不影响返回。"""
     for key, default in (("picks", []), ("watch", []), ("warnings", []),
                          ("state", {}), ("universe", {}), ("sector_gate", {}),
@@ -238,7 +243,7 @@ def report_payload(payload, write=True):
     payload.setdefault("status_text", report.STATUS_CN.get(payload.get("status"), ""))
     if write and payload.get("trade_date"):
         try:
-            payload["paths"] = report.save(payload)
+            payload["paths"] = report.save(payload, backtest=backtest)
         except Exception as exc:  # noqa: BLE001
             payload["warnings"].append("输出落盘失败：%s" % exc)
     return payload

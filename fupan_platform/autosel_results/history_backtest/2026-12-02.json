@@ -1,0 +1,4334 @@
+{
+  "version": "1.0.0",
+  "trade_date": "2026-12-02",
+  "generated_at": "2026-12-10T01:13:34",
+  "status": "degraded",
+  "status_text": "降级输出（只给观察池）",
+  "warnings": [],
+  "snapshot": {
+    "snapshot_id": "2026-12-02@2026-12-03 13:19:01",
+    "data_version": "2026-12-03 13:19:01",
+    "panel_last_date": "2026-12-02",
+    "stocks": 5735,
+    "traded": 5575,
+    "limit_up": 84,
+    "missing": {
+      "open": 0.0,
+      "high": 0.0,
+      "low": 0.0,
+      "close": 0.0,
+      "pre_close": 0.0,
+      "pct_chg": 0.0,
+      "volume": 0.0,
+      "amount": 0.0
+    },
+    "checks": [
+      {
+        "item": "关键字段缺失率",
+        "value": 0.0,
+        "limit": 0.05,
+        "pass": true
+      },
+      {
+        "item": "股票总数偏离前5日均值",
+        "value": 0.0002,
+        "limit": 0.1,
+        "pass": true
+      },
+      {
+        "item": "涨跌幅全0占比",
+        "value": 0.0312,
+        "limit": 0.9,
+        "pass": true
+      }
+    ]
+  },
+  "state": {
+    "trade_date": "2026-12-02",
+    "score": 72.8,
+    "state": "diverge",
+    "state_cn": "分歧期",
+    "state_desc": "高位分歧或中位震荡，最多 B 级，控制仓位",
+    "direction_1d": 36.8,
+    "direction_3d": -23.6,
+    "rise2": false,
+    "confidence": "low",
+    "edge_distance": 2.8,
+    "grade_cap": "B",
+    "allow_tradeable": false,
+    "ladder": {
+      "max_height": 5,
+      "c2": 7,
+      "c3": 6,
+      "ok": true
+    },
+    "subs": [
+      {
+        "key": "limit_up",
+        "name": "涨停家数",
+        "weight": 0.25,
+        "raw": 84.0,
+        "pct": 78.0,
+        "inverted": false
+      },
+      {
+        "key": "premium",
+        "name": "昨涨停溢价",
+        "weight": 0.3,
+        "raw": 2.96,
+        "pct": 78.0,
+        "inverted": false
+      },
+      {
+        "key": "height",
+        "name": "连板高度",
+        "weight": 0.2,
+        "raw": 5.0,
+        "pct": 74.4,
+        "inverted": false
+      },
+      {
+        "key": "breadth",
+        "name": "市场广度",
+        "weight": 0.15,
+        "raw": 68.22,
+        "pct": 76.0,
+        "inverted": false
+      },
+      {
+        "key": "broken",
+        "name": "炸板率(反向)",
+        "weight": 0.1,
+        "raw": 49.38,
+        "pct": 63.6,
+        "inverted": true
+      }
+    ],
+    "history": [
+      {
+        "date": "2026-11-25",
+        "score": 25.4
+      },
+      {
+        "date": "2026-11-26",
+        "score": 57.3
+      },
+      {
+        "date": "2026-11-27",
+        "score": 96.4
+      },
+      {
+        "date": "2026-11-30",
+        "score": 94.1
+      },
+      {
+        "date": "2026-12-01",
+        "score": 36.0
+      },
+      {
+        "date": "2026-12-02",
+        "score": 72.8
+      }
+    ],
+    "market": {
+      "count": 5575,
+      "limit_up": 84,
+      "broken": 80,
+      "broken_rate": 49.4,
+      "breadth": 68.2,
+      "premium": 2.96
+    }
+  },
+  "universe": {
+    "before": 5735,
+    "after": 2750,
+    "hard_excluded": {
+      "ST/*ST": 268,
+      "退市整理": 143,
+      "停牌": 160,
+      "次新(<60交易日)": 163,
+      "一字板": 7,
+      "股价<2元": 258
+    },
+    "soft_excluded": {
+      "20日均额<1亿": 2525
+    },
+    "hot_turnover": 16
+  },
+  "sector_gate": {
+    "threshold": 30,
+    "before": 2750,
+    "after": 2750
+  },
+  "hit_total": 306,
+  "route": [
+    "回踩观察",
+    "回踩严格版",
+    "上穿20日线且放量"
+  ],
+  "paused_formulas": [
+    "主信号 · 防过热+加速"
+  ],
+  "picks": [],
+  "watch": [
+    {
+      "code": "300310",
+      "name": "宜通世纪",
+      "grade": "O",
+      "score": 88.3,
+      "close": 4.79,
+      "pct_chg": 7.4,
+      "turnover_rate": 6.56,
+      "amount_yi": 2.47,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 80.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 78.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方6.0%",
+        "量比 1.81",
+        "60日位置 60%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（4.52）或较入选价回落 5%（4.55）",
+      "entry_close": 4.79,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "301101",
+      "name": "明月镜片",
+      "grade": "O",
+      "score": 88.1,
+      "close": 38.68,
+      "pct_chg": -2.62,
+      "turnover_rate": 4.07,
+      "amount_yi": 3.06,
+      "sector": "回购计划",
+      "sector_score": 88.0,
+      "sector_tags": "回购计划/智能穿戴/AI眼镜",
+      "formulas": [
+        "回踩观察",
+        "回踩严格版"
+      ],
+      "hit_count": 2,
+      "dims": {
+        "trend": 80.0,
+        "volume": 85.0,
+        "position": 60.0,
+        "sector": 88.0,
+        "crowd": 90.0
+      },
+      "bonus": 8.0,
+      "reasons": [
+        "位于 MA20 上方2.0%",
+        "量比 1.03",
+        "60日位置 76%",
+        "主板块 回购计划（强度 88.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（37.92）或较入选价回落 5%（36.75）",
+      "entry_close": 38.68,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "301322",
+      "name": "绿通科技",
+      "grade": "O",
+      "score": 87.8,
+      "close": 48.03,
+      "pct_chg": -5.42,
+      "turnover_rate": 5.01,
+      "amount_yi": 2.64,
+      "sector": "中芯国际概念",
+      "sector_score": 95.0,
+      "sector_tags": "中芯国际概念/先进封装/近期强势",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 100.0,
+        "volume": 85.0,
+        "position": 70.0,
+        "sector": 95.0,
+        "crowd": 85.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方10.3%",
+        "量比 1.11",
+        "60日位置 78%",
+        "主板块 中芯国际概念（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（43.53）或较入选价回落 5%（45.63）",
+      "entry_close": 48.03,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "601100",
+      "name": "恒立液压",
+      "grade": "O",
+      "score": 87.5,
+      "close": 97.01,
+      "pct_chg": -0.58,
+      "turnover_rate": 0.79,
+      "amount_yi": 10.39,
+      "sector": "无人驾驶",
+      "sector_score": 82.0,
+      "sector_tags": "无人驾驶/苏锡常都市圈/高端装备",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 100.0,
+        "volume": 85.0,
+        "position": 78.0,
+        "sector": 82.0,
+        "crowd": 90.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方6.5%",
+        "量比 1.05",
+        "60日位置 79%",
+        "主板块 无人驾驶（强度 82.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（91.1）或较入选价回落 5%（92.16）",
+      "entry_close": 97.01,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002236",
+      "name": "大华股份",
+      "grade": "O",
+      "score": 85.4,
+      "close": 14.74,
+      "pct_chg": 3.58,
+      "turnover_rate": 2.43,
+      "amount_yi": 8.53,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/OLED/东数西算(算力)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 75.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.1%",
+        "量比 1.69",
+        "60日位置 43%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（14.29）或较入选价回落 5%（14.0）",
+      "entry_close": 14.74,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300766",
+      "name": "每日互动",
+      "grade": "O",
+      "score": 84.4,
+      "close": 20.08,
+      "pct_chg": 5.8,
+      "turnover_rate": 7.17,
+      "amount_yi": 5.15,
+      "sector": "AI智能体",
+      "sector_score": 88.0,
+      "sector_tags": "AI智能体/AI语料/ChatGPT概念",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 88.0,
+        "crowd": 78.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.1%",
+        "量比 1.75",
+        "60日位置 46%",
+        "主板块 AI智能体（强度 88.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（19.29）或较入选价回落 5%（19.08）",
+      "entry_close": 20.08,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300249",
+      "name": "依米康",
+      "grade": "O",
+      "score": 84.2,
+      "close": 11.02,
+      "pct_chg": 4.55,
+      "turnover_rate": 3.88,
+      "amount_yi": 1.59,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/东数西算(算力)/电脑与外围设备(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 95.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.3%",
+        "量比 1.22",
+        "60日位置 37%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（10.56）或较入选价回落 5%（10.47）",
+      "entry_close": 11.02,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "603881",
+      "name": "数据港",
+      "grade": "O",
+      "score": 84.0,
+      "close": 20.86,
+      "pct_chg": 10.02,
+      "turnover_rate": 4.76,
+      "amount_yi": 8.44,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 75.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方7.7%",
+        "量比 1.67",
+        "60日位置 47%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（19.36）或较入选价回落 5%（19.82）",
+      "entry_close": 20.86,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "600186",
+      "name": "莲花控股",
+      "grade": "O",
+      "score": 83.8,
+      "close": 11.18,
+      "pct_chg": -0.45,
+      "turnover_rate": 20.16,
+      "amount_yi": 40.98,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/算力租赁/最近多板",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 100.0,
+        "volume": 85.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 35.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方21.9%",
+        "量比 1.27",
+        "60日位置 56%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（9.17）或较入选价回落 5%（10.62）",
+      "entry_close": 11.18,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002179",
+      "name": "中航光电",
+      "grade": "O",
+      "score": 83.8,
+      "close": 36.0,
+      "pct_chg": 1.27,
+      "turnover_rate": 1.68,
+      "amount_yi": 12.75,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/6G概念/东数西算(算力)",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 80.0,
+        "volume": 100.0,
+        "position": 68.0,
+        "sector": 95.0,
+        "crowd": 75.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方5.3%",
+        "量比 1.39",
+        "60日位置 96%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（34.2）或较入选价回落 5%（34.2）",
+      "entry_close": 36.0,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "600100",
+      "name": "同方股份",
+      "grade": "O",
+      "score": 83.8,
+      "close": 6.23,
+      "pct_chg": 4.53,
+      "turnover_rate": 1.2,
+      "amount_yi": 2.48,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/电脑与外围设备(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 90.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.4%",
+        "量比 1.29",
+        "60日位置 49%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（6.03）或较入选价回落 5%（5.92）",
+      "entry_close": 6.23,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300846",
+      "name": "首都在线",
+      "grade": "O",
+      "score": 83.4,
+      "close": 17.33,
+      "pct_chg": 7.44,
+      "turnover_rate": 9.96,
+      "amount_yi": 7.13,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 62.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方6.9%",
+        "量比 1.30",
+        "60日位置 53%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（16.21）或较入选价回落 5%（16.46）",
+      "entry_close": 17.33,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "688568",
+      "name": "中科星图",
+      "grade": "O",
+      "score": 83.4,
+      "close": 31.46,
+      "pct_chg": 6.68,
+      "turnover_rate": 2.47,
+      "amount_yi": 6.31,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 75.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方5.2%",
+        "量比 1.56",
+        "60日位置 71%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（29.89）或较入选价回落 5%（29.89）",
+      "entry_close": 31.46,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "000682",
+      "name": "东方电子",
+      "grade": "O",
+      "score": 83.4,
+      "close": 9.93,
+      "pct_chg": 9.97,
+      "turnover_rate": 2.98,
+      "amount_yi": 3.81,
+      "sector": "网络安全",
+      "sector_score": 95.0,
+      "sector_tags": "网络安全/人脸识别/区块链",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 90.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 75.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方5.0%",
+        "量比 3.17",
+        "60日位置 52%",
+        "主板块 网络安全（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（9.45）或较入选价回落 5%（9.43）",
+      "entry_close": 9.93,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "301419",
+      "name": "阿莱德",
+      "grade": "O",
+      "score": 83.4,
+      "close": 36.56,
+      "pct_chg": 9.63,
+      "turnover_rate": 7.21,
+      "amount_yi": 2.89,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/共封装光学(CPO)/存储芯片",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 62.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方7.5%",
+        "量比 1.31",
+        "60日位置 41%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（34.02）或较入选价回落 5%（34.73）",
+      "entry_close": 36.56,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300895",
+      "name": "铜牛信息",
+      "grade": "O",
+      "score": 82.9,
+      "close": 43.3,
+      "pct_chg": 5.07,
+      "turnover_rate": 8.51,
+      "amount_yi": 2.51,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 60.0,
+        "volume": 100.0,
+        "position": 86.0,
+        "sector": 95.0,
+        "crowd": 78.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.5%",
+        "量比 1.24",
+        "60日位置 30%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（41.84）或较入选价回落 5%（41.13）",
+      "entry_close": 43.3,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "920116",
+      "name": "星图测控",
+      "grade": "O",
+      "score": 82.9,
+      "close": 36.13,
+      "pct_chg": 8.27,
+      "turnover_rate": 2.92,
+      "amount_yi": 2.41,
+      "sector": "信息技术服务(A股)",
+      "sector_score": 95.0,
+      "sector_tags": "信息技术服务(A股)/信息科技咨询与其它服务(A股)/软件与服务(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 68.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方5.7%",
+        "量比 2.10",
+        "60日位置 36%",
+        "主板块 信息技术服务(A股)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（34.17）或较入选价回落 5%（34.32）",
+      "entry_close": 36.13,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300634",
+      "name": "彩讯股份",
+      "grade": "O",
+      "score": 82.8,
+      "close": 18.99,
+      "pct_chg": 4.86,
+      "turnover_rate": 3.13,
+      "amount_yi": 2.57,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/6G概念/东数西算(算力)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.7%",
+        "量比 1.43",
+        "60日位置 47%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（18.14）或较入选价回落 5%（18.04）",
+      "entry_close": 18.99,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300098",
+      "name": "高新兴",
+      "grade": "O",
+      "score": 82.8,
+      "close": 4.05,
+      "pct_chg": 5.19,
+      "turnover_rate": 3.78,
+      "amount_yi": 2.33,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/东数西算(算力)/通信网络设备及器件",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方5.1%",
+        "量比 1.36",
+        "60日位置 52%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（3.85）或较入选价回落 5%（3.85）",
+      "entry_close": 4.05,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "688158",
+      "name": "优刻得-W",
+      "grade": "O",
+      "score": 82.6,
+      "close": 28.35,
+      "pct_chg": 5.35,
+      "turnover_rate": 6.4,
+      "amount_yi": 7.46,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 70.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.6%",
+        "量比 1.30",
+        "60日位置 70%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（27.1）或较入选价回落 5%（26.93）",
+      "entry_close": 28.35,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "688327",
+      "name": "云从科技-UW",
+      "grade": "O",
+      "score": 82.6,
+      "close": 9.95,
+      "pct_chg": 9.22,
+      "turnover_rate": 5.94,
+      "amount_yi": 4.86,
+      "sector": "AI PC",
+      "sector_score": 95.0,
+      "sector_tags": "AI PC/东数西算(算力)/信息技术服务(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 70.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方7.1%",
+        "量比 1.90",
+        "60日位置 76%",
+        "主板块 AI PC（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（9.29）或较入选价回落 5%（9.45）",
+      "entry_close": 9.95,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "600611",
+      "name": "大众交通",
+      "grade": "O",
+      "score": 82.2,
+      "close": 4.21,
+      "pct_chg": 9.92,
+      "turnover_rate": 8.59,
+      "amount_yi": 5.48,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/算力租赁/云计算",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 90.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 77.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方7.5%",
+        "量比 3.40",
+        "60日位置 39%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（3.92）或较入选价回落 5%（4.0）",
+      "entry_close": 4.21,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300532",
+      "name": "今天国际",
+      "grade": "O",
+      "score": 82.1,
+      "close": 7.76,
+      "pct_chg": 1.7,
+      "turnover_rate": 2.38,
+      "amount_yi": 1.11,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 60.0,
+        "volume": 95.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 90.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.1%",
+        "量比 1.04",
+        "60日位置 81%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（7.52）或较入选价回落 5%（7.37）",
+      "entry_close": 7.76,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "000860",
+      "name": "顺鑫农业",
+      "grade": "O",
+      "score": 82.0,
+      "close": 12.08,
+      "pct_chg": 10.02,
+      "turnover_rate": 4.07,
+      "amount_yi": 3.52,
+      "sector": "白酒",
+      "sector_score": 83.0,
+      "sector_tags": "白酒/白酒Ⅲ/北京",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 83.0,
+        "crowd": 82.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.1%",
+        "量比 1.99",
+        "60日位置 76%",
+        "主板块 白酒（强度 83.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（11.71）或较入选价回落 5%（11.48）",
+      "entry_close": 12.08,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002183",
+      "name": "怡 亚 通",
+      "grade": "O",
+      "score": 81.7,
+      "close": 3.89,
+      "pct_chg": 9.89,
+      "turnover_rate": 4.64,
+      "amount_yi": 4.54,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/东数西算(算力)/华为鲲鹏",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 70.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 60.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方8.8%",
+        "量比 2.13",
+        "60日位置 54%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（3.58）或较入选价回落 5%（3.7）",
+      "entry_close": 3.89,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "603898",
+      "name": "好莱客",
+      "grade": "O",
+      "score": 81.6,
+      "close": 14.82,
+      "pct_chg": -0.47,
+      "turnover_rate": 5.64,
+      "amount_yi": 2.5,
+      "sector": "广东(除深圳)",
+      "sector_score": 82.0,
+      "sector_tags": "广东(除深圳)/智能家居/耐用消费品与服装(A股)",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 90.0,
+        "volume": 100.0,
+        "position": 50.0,
+        "sector": 82.0,
+        "crowd": 85.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方7.5%",
+        "量比 1.42",
+        "60日位置 90%",
+        "主板块 广东(除深圳)（强度 82.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（13.79）或较入选价回落 5%（14.08）",
+      "entry_close": 14.82,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "601698",
+      "name": "中国卫通",
+      "grade": "O",
+      "score": 81.4,
+      "close": 21.06,
+      "pct_chg": 2.83,
+      "turnover_rate": 1.11,
+      "amount_yi": 10.01,
+      "sector": "6G概念",
+      "sector_score": 95.0,
+      "sector_tags": "6G概念/京津冀城市群/北京",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 45.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 90.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方0.7%",
+        "量比 1.96",
+        "60日位置 40%",
+        "主板块 6G概念（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（20.92）或较入选价回落 5%（20.01）",
+      "entry_close": 21.06,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300383",
+      "name": "光环新网",
+      "grade": "O",
+      "score": 81.4,
+      "close": 9.79,
+      "pct_chg": 5.04,
+      "turnover_rate": 4.48,
+      "amount_yi": 7.82,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/华为鲲鹏",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.7%",
+        "量比 1.48",
+        "60日位置 39%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（9.44）或较入选价回落 5%（9.3）",
+      "entry_close": 9.79,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300674",
+      "name": "宇信科技",
+      "grade": "O",
+      "score": 81.4,
+      "close": 14.38,
+      "pct_chg": 4.43,
+      "turnover_rate": 3.95,
+      "amount_yi": 3.98,
+      "sector": "信息技术服务(A股)",
+      "sector_score": 95.0,
+      "sector_tags": "信息技术服务(A股)/信息科技咨询与其它服务(A股)/华为鲲鹏",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.0%",
+        "量比 1.43",
+        "60日位置 37%",
+        "主板块 信息技术服务(A股)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（13.83）或较入选价回落 5%（13.66）",
+      "entry_close": 14.38,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "301077",
+      "name": "星华新材",
+      "grade": "O",
+      "score": 81.4,
+      "close": 22.18,
+      "pct_chg": 10.9,
+      "turnover_rate": 11.47,
+      "amount_yi": 2.4,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/算力租赁/AI智能体",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 80.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 45.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方10.2%",
+        "量比 1.79",
+        "60日位置 73%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（20.13）或较入选价回落 5%（21.07）",
+      "entry_close": 22.18,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002063",
+      "name": "远光软件",
+      "grade": "O",
+      "score": 81.4,
+      "close": 5.14,
+      "pct_chg": 3.63,
+      "turnover_rate": 2.29,
+      "amount_yi": 2.06,
+      "sector": "华为鲲鹏",
+      "sector_score": 95.0,
+      "sector_tags": "华为鲲鹏/财税数字化/软件与服务(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 45.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 90.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方2.6%",
+        "量比 1.65",
+        "60日位置 51%",
+        "主板块 华为鲲鹏（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（5.01）或较入选价回落 5%（4.88）",
+      "entry_close": 5.14,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002819",
+      "name": "东方中科",
+      "grade": "O",
+      "score": 81.0,
+      "close": 18.93,
+      "pct_chg": 6.89,
+      "turnover_rate": 2.61,
+      "amount_yi": 1.15,
+      "sector": "5G",
+      "sector_score": 95.0,
+      "sector_tags": "5G/华为海思概念股/存储芯片",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 60.0,
+        "volume": 80.0,
+        "position": 93.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.2%",
+        "量比 1.41",
+        "60日位置 29%",
+        "主板块 5G（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（18.34）或较入选价回落 5%（17.98）",
+      "entry_close": 18.93,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300229",
+      "name": "拓尔思",
+      "grade": "O",
+      "score": 80.8,
+      "close": 12.59,
+      "pct_chg": 4.83,
+      "turnover_rate": 3.7,
+      "amount_yi": 4.04,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/华为鲲鹏/网络安全",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 78.0,
+        "sector": 95.0,
+        "crowd": 83.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.0%",
+        "量比 1.29",
+        "60日位置 62%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（12.11）或较入选价回落 5%（11.96）",
+      "entry_close": 12.59,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002912",
+      "name": "中新赛克",
+      "grade": "O",
+      "score": 80.8,
+      "close": 22.69,
+      "pct_chg": 6.43,
+      "turnover_rate": 7.95,
+      "amount_yi": 2.92,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/华为鲲鹏/电脑与外围设备(A股)",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 70.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.8%",
+        "量比 1.58",
+        "60日位置 40%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（21.66）或较入选价回落 5%（21.56）",
+      "entry_close": 22.69,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "002329",
+      "name": "皇氏集团",
+      "grade": "O",
+      "score": 80.7,
+      "close": 3.76,
+      "pct_chg": 5.03,
+      "turnover_rate": 7.75,
+      "amount_yi": 1.87,
+      "sector": "智慧城市",
+      "sector_score": 88.0,
+      "sector_tags": "智慧城市/乡村振兴/冷链物流",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 95.0,
+        "position": 88.0,
+        "sector": 88.0,
+        "crowd": 85.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.1%",
+        "量比 1.28",
+        "60日位置 55%",
+        "主板块 智慧城市（强度 88.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（3.65）或较入选价回落 5%（3.57）",
+      "entry_close": 3.76,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300738",
+      "name": "奥飞数据",
+      "grade": "O",
+      "score": 80.6,
+      "close": 16.1,
+      "pct_chg": 5.85,
+      "turnover_rate": 6.34,
+      "amount_yi": 10.03,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 81.0,
+        "sector": 95.0,
+        "crowd": 78.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.1%",
+        "量比 1.66",
+        "60日位置 38%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（15.47）或较入选价回落 5%（15.29）",
+      "entry_close": 16.1,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "301682",
+      "name": "宏明电子",
+      "grade": "O",
+      "score": 80.6,
+      "close": 93.55,
+      "pct_chg": 1.33,
+      "turnover_rate": 12.32,
+      "amount_yi": 3.5,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/先进封装/半导体产品与设备Ⅱ(A股)",
+      "formulas": [
+        "回踩观察"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 68.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方4.3%",
+        "量比 1.18",
+        "60日位置 38%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（89.69）或较入选价回落 5%（88.87）",
+      "entry_close": 93.55,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "601789",
+      "name": "宁波建工",
+      "grade": "O",
+      "score": 80.6,
+      "close": 3.77,
+      "pct_chg": 3.01,
+      "turnover_rate": 5.17,
+      "amount_yi": 2.13,
+      "sector": "东数西算(算力)",
+      "sector_score": 95.0,
+      "sector_tags": "东数西算(算力)/区块链/国资云",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 45.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 95.0,
+        "crowd": 85.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方1.1%",
+        "量比 1.27",
+        "60日位置 40%",
+        "主板块 东数西算(算力)（强度 95.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（3.73）或较入选价回落 5%（3.58）",
+      "entry_close": 3.77,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300997",
+      "name": "欢乐家",
+      "grade": "O",
+      "score": 80.5,
+      "close": 15.93,
+      "pct_chg": 7.2,
+      "turnover_rate": 5.12,
+      "amount_yi": 3.14,
+      "sector": "拼多多概念",
+      "sector_score": 88.0,
+      "sector_tags": "拼多多概念/软饮料/乡村振兴",
+      "formulas": [
+        "上穿20日线且放量"
+      ],
+      "hit_count": 1,
+      "dims": {
+        "trend": 55.0,
+        "volume": 100.0,
+        "position": 88.0,
+        "sector": 88.0,
+        "crowd": 77.0
+      },
+      "bonus": 0.0,
+      "reasons": [
+        "位于 MA20 上方3.4%",
+        "量比 1.21",
+        "60日位置 45%",
+        "主板块 拼多多概念（强度 88.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（15.41）或较入选价回落 5%（15.13）",
+      "entry_close": 15.93,
+      "trade_date": "2026-12-02"
+    },
+    {
+      "code": "300033",
+      "name": "同花顺",
+      "grade": "O",
+      "score": 80.4,
+      "close": 201.57,
+      "pct_chg": -0.19,
+      "turnover_rate": 2.56,
+      "amount_yi": 22.55,
+      "sector": "AIGC概念",
+      "sector_score": 88.0,
+      "sector_tags": "AIGC概念/AI智能体/AI语料",
+      "formulas": [
+        "回踩观察",
+        "回踩严格版"
+      ],
+      "hit_count": 2,
+      "dims": {
+        "trend": 65.0,
+        "volume": 30.0,
+        "position": 95.0,
+        "sector": 88.0,
+        "crowd": 90.0
+      },
+      "bonus": 8.0,
+      "reasons": [
+        "位于 MA20 上方0.5%",
+        "量比 0.84",
+        "60日位置 36%",
+        "主板块 AIGC概念（强度 88.0）"
+      ],
+      "invalidate_if": "收盘跌破 MA20（200.67）或较入选价回落 5%（191.49）",
+      "entry_close": 201.57,
+      "trade_date": "2026-12-02"
+    }
+  ],
+  "selection": {
+    "tradeable": false,
+    "picks": 0,
+    "a_count": 0,
+    "b_count": 0,
+    "watch": 40,
+    "sector_limit": 3,
+    "total_limit": 20
+  },
+  "backfill": {
+    "filled": 0,
+    "pending": 0,
+    "changed": false
+  },
+  "calibration": {
+    "weights": {
+      "主信号 · 防过热+加速": 0.0,
+      "五项共振选股": 0.5
+    },
+    "paused": [
+      "主信号 · 防过热+加速"
+    ],
+    "stats": {
+      "overall": {
+        "n": 20,
+        "win_rate": 0.2,
+        "avg_premium": -0.021,
+        "avg_max_gain": 0.0141,
+        "max_drawdown": -0.0726,
+        "limit_up_rate": 0.0,
+        "invalidate_rate": 0.55
+      },
+      "overall_w20": {
+        "n": 20,
+        "win_rate": 0.2,
+        "avg_premium": -0.021,
+        "avg_max_gain": 0.0141,
+        "max_drawdown": -0.0726,
+        "limit_up_rate": 0.0,
+        "invalidate_rate": 0.55
+      },
+      "by_formula": {
+        "主信号 · 防过热+加速": {
+          "all": {
+            "n": 19,
+            "win_rate": 0.158,
+            "avg_premium": -0.0227,
+            "avg_max_gain": 0.0133,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.579
+          },
+          "w20": {
+            "n": 19,
+            "win_rate": 0.158,
+            "avg_premium": -0.0227,
+            "avg_max_gain": 0.0133,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.579
+          },
+          "w40": {
+            "n": 19,
+            "win_rate": 0.158,
+            "avg_premium": -0.0227,
+            "avg_max_gain": 0.0133,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.579
+          },
+          "w60": {
+            "n": 19,
+            "win_rate": 0.158,
+            "avg_premium": -0.0227,
+            "avg_max_gain": 0.0133,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.579
+          }
+        },
+        "五项共振选股": {
+          "all": {
+            "n": 11,
+            "win_rate": 0.182,
+            "avg_premium": -0.0248,
+            "avg_max_gain": 0.0158,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.455
+          },
+          "w20": {
+            "n": 11,
+            "win_rate": 0.182,
+            "avg_premium": -0.0248,
+            "avg_max_gain": 0.0158,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.455
+          },
+          "w40": {
+            "n": 11,
+            "win_rate": 0.182,
+            "avg_premium": -0.0248,
+            "avg_max_gain": 0.0158,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.455
+          },
+          "w60": {
+            "n": 11,
+            "win_rate": 0.182,
+            "avg_premium": -0.0248,
+            "avg_max_gain": 0.0158,
+            "max_drawdown": -0.0726,
+            "limit_up_rate": 0.0,
+            "invalidate_rate": 0.455
+          }
+        }
+      },
+      "by_state": {
+        "attack": {
+          "n": 20,
+          "win_rate": 0.2,
+          "avg_premium": -0.021,
+          "avg_max_gain": 0.0141,
+          "max_drawdown": -0.0726,
+          "limit_up_rate": 0.0,
+          "invalidate_rate": 0.55
+        }
+      },
+      "sample": 20
+    }
+  },
+  "reason": "情绪分距档位边界 2.8 分，置信度不足，降级为只出观察池",
+  "mode": "backtest",
+  "watch_changes": {
+    "added": [
+      {
+        "code": "300310",
+        "name": "宜通世纪",
+        "grade": "O",
+        "score": 88.3,
+        "close": 4.79,
+        "pct_chg": 7.4,
+        "turnover_rate": 6.56,
+        "amount_yi": 2.47,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 80.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方6.0%",
+          "量比 1.81",
+          "60日位置 60%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（4.52）或较入选价回落 5%（4.55）",
+        "entry_close": 4.79,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "301101",
+        "name": "明月镜片",
+        "grade": "O",
+        "score": 88.1,
+        "close": 38.68,
+        "pct_chg": -2.62,
+        "turnover_rate": 4.07,
+        "amount_yi": 3.06,
+        "sector": "回购计划",
+        "sector_score": 88.0,
+        "sector_tags": "回购计划/智能穿戴/AI眼镜",
+        "formulas": [
+          "回踩观察",
+          "回踩严格版"
+        ],
+        "hit_count": 2,
+        "dims": {
+          "trend": 80.0,
+          "volume": 85.0,
+          "position": 60.0,
+          "sector": 88.0,
+          "crowd": 90.0
+        },
+        "bonus": 8.0,
+        "reasons": [
+          "位于 MA20 上方2.0%",
+          "量比 1.03",
+          "60日位置 76%",
+          "主板块 回购计划（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（37.92）或较入选价回落 5%（36.75）",
+        "entry_close": 38.68,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "601100",
+        "name": "恒立液压",
+        "grade": "O",
+        "score": 87.5,
+        "close": 97.01,
+        "pct_chg": -0.58,
+        "turnover_rate": 0.79,
+        "amount_yi": 10.39,
+        "sector": "无人驾驶",
+        "sector_score": 82.0,
+        "sector_tags": "无人驾驶/苏锡常都市圈/高端装备",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 78.0,
+          "sector": 82.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方6.5%",
+          "量比 1.05",
+          "60日位置 79%",
+          "主板块 无人驾驶（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（91.1）或较入选价回落 5%（92.16）",
+        "entry_close": 97.01,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002236",
+        "name": "大华股份",
+        "grade": "O",
+        "score": 85.4,
+        "close": 14.74,
+        "pct_chg": 3.58,
+        "turnover_rate": 2.43,
+        "amount_yi": 8.53,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/OLED/东数西算(算力)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.1%",
+          "量比 1.69",
+          "60日位置 43%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（14.29）或较入选价回落 5%（14.0）",
+        "entry_close": 14.74,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300766",
+        "name": "每日互动",
+        "grade": "O",
+        "score": 84.4,
+        "close": 20.08,
+        "pct_chg": 5.8,
+        "turnover_rate": 7.17,
+        "amount_yi": 5.15,
+        "sector": "AI智能体",
+        "sector_score": 88.0,
+        "sector_tags": "AI智能体/AI语料/ChatGPT概念",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 88.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.1%",
+          "量比 1.75",
+          "60日位置 46%",
+          "主板块 AI智能体（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（19.29）或较入选价回落 5%（19.08）",
+        "entry_close": 20.08,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300249",
+        "name": "依米康",
+        "grade": "O",
+        "score": 84.2,
+        "close": 11.02,
+        "pct_chg": 4.55,
+        "turnover_rate": 3.88,
+        "amount_yi": 1.59,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/电脑与外围设备(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 95.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.3%",
+          "量比 1.22",
+          "60日位置 37%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（10.56）或较入选价回落 5%（10.47）",
+        "entry_close": 11.02,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "603881",
+        "name": "数据港",
+        "grade": "O",
+        "score": 84.0,
+        "close": 20.86,
+        "pct_chg": 10.02,
+        "turnover_rate": 4.76,
+        "amount_yi": 8.44,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.7%",
+          "量比 1.67",
+          "60日位置 47%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（19.36）或较入选价回落 5%（19.82）",
+        "entry_close": 20.86,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "600186",
+        "name": "莲花控股",
+        "grade": "O",
+        "score": 83.8,
+        "close": 11.18,
+        "pct_chg": -0.45,
+        "turnover_rate": 20.16,
+        "amount_yi": 40.98,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/算力租赁/最近多板",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 35.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方21.9%",
+          "量比 1.27",
+          "60日位置 56%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（9.17）或较入选价回落 5%（10.62）",
+        "entry_close": 11.18,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002179",
+        "name": "中航光电",
+        "grade": "O",
+        "score": 83.8,
+        "close": 36.0,
+        "pct_chg": 1.27,
+        "turnover_rate": 1.68,
+        "amount_yi": 12.75,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/6G概念/东数西算(算力)",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 80.0,
+          "volume": 100.0,
+          "position": 68.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.3%",
+          "量比 1.39",
+          "60日位置 96%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（34.2）或较入选价回落 5%（34.2）",
+        "entry_close": 36.0,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "600100",
+        "name": "同方股份",
+        "grade": "O",
+        "score": 83.8,
+        "close": 6.23,
+        "pct_chg": 4.53,
+        "turnover_rate": 1.2,
+        "amount_yi": 2.48,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/电脑与外围设备(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.4%",
+          "量比 1.29",
+          "60日位置 49%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（6.03）或较入选价回落 5%（5.92）",
+        "entry_close": 6.23,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300846",
+        "name": "首都在线",
+        "grade": "O",
+        "score": 83.4,
+        "close": 17.33,
+        "pct_chg": 7.44,
+        "turnover_rate": 9.96,
+        "amount_yi": 7.13,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 62.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方6.9%",
+          "量比 1.30",
+          "60日位置 53%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（16.21）或较入选价回落 5%（16.46）",
+        "entry_close": 17.33,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "688568",
+        "name": "中科星图",
+        "grade": "O",
+        "score": 83.4,
+        "close": 31.46,
+        "pct_chg": 6.68,
+        "turnover_rate": 2.47,
+        "amount_yi": 6.31,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.2%",
+          "量比 1.56",
+          "60日位置 71%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（29.89）或较入选价回落 5%（29.89）",
+        "entry_close": 31.46,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "000682",
+        "name": "东方电子",
+        "grade": "O",
+        "score": 83.4,
+        "close": 9.93,
+        "pct_chg": 9.97,
+        "turnover_rate": 2.98,
+        "amount_yi": 3.81,
+        "sector": "网络安全",
+        "sector_score": 95.0,
+        "sector_tags": "网络安全/人脸识别/区块链",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 90.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.0%",
+          "量比 3.17",
+          "60日位置 52%",
+          "主板块 网络安全（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（9.45）或较入选价回落 5%（9.43）",
+        "entry_close": 9.93,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "301419",
+        "name": "阿莱德",
+        "grade": "O",
+        "score": 83.4,
+        "close": 36.56,
+        "pct_chg": 9.63,
+        "turnover_rate": 7.21,
+        "amount_yi": 2.89,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/共封装光学(CPO)/存储芯片",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 62.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.5%",
+          "量比 1.31",
+          "60日位置 41%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（34.02）或较入选价回落 5%（34.73）",
+        "entry_close": 36.56,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300895",
+        "name": "铜牛信息",
+        "grade": "O",
+        "score": 82.9,
+        "close": 43.3,
+        "pct_chg": 5.07,
+        "turnover_rate": 8.51,
+        "amount_yi": 2.51,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 60.0,
+          "volume": 100.0,
+          "position": 86.0,
+          "sector": 95.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.5%",
+          "量比 1.24",
+          "60日位置 30%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（41.84）或较入选价回落 5%（41.13）",
+        "entry_close": 43.3,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "920116",
+        "name": "星图测控",
+        "grade": "O",
+        "score": 82.9,
+        "close": 36.13,
+        "pct_chg": 8.27,
+        "turnover_rate": 2.92,
+        "amount_yi": 2.41,
+        "sector": "信息技术服务(A股)",
+        "sector_score": 95.0,
+        "sector_tags": "信息技术服务(A股)/信息科技咨询与其它服务(A股)/软件与服务(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 68.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.7%",
+          "量比 2.10",
+          "60日位置 36%",
+          "主板块 信息技术服务(A股)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（34.17）或较入选价回落 5%（34.32）",
+        "entry_close": 36.13,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300634",
+        "name": "彩讯股份",
+        "grade": "O",
+        "score": 82.8,
+        "close": 18.99,
+        "pct_chg": 4.86,
+        "turnover_rate": 3.13,
+        "amount_yi": 2.57,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/6G概念/东数西算(算力)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.7%",
+          "量比 1.43",
+          "60日位置 47%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（18.14）或较入选价回落 5%（18.04）",
+        "entry_close": 18.99,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300098",
+        "name": "高新兴",
+        "grade": "O",
+        "score": 82.8,
+        "close": 4.05,
+        "pct_chg": 5.19,
+        "turnover_rate": 3.78,
+        "amount_yi": 2.33,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/通信网络设备及器件",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.1%",
+          "量比 1.36",
+          "60日位置 52%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.85）或较入选价回落 5%（3.85）",
+        "entry_close": 4.05,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "688158",
+        "name": "优刻得-W",
+        "grade": "O",
+        "score": 82.6,
+        "close": 28.35,
+        "pct_chg": 5.35,
+        "turnover_rate": 6.4,
+        "amount_yi": 7.46,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 70.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.6%",
+          "量比 1.30",
+          "60日位置 70%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（27.1）或较入选价回落 5%（26.93）",
+        "entry_close": 28.35,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "688327",
+        "name": "云从科技-UW",
+        "grade": "O",
+        "score": 82.6,
+        "close": 9.95,
+        "pct_chg": 9.22,
+        "turnover_rate": 5.94,
+        "amount_yi": 4.86,
+        "sector": "AI PC",
+        "sector_score": 95.0,
+        "sector_tags": "AI PC/东数西算(算力)/信息技术服务(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 70.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.1%",
+          "量比 1.90",
+          "60日位置 76%",
+          "主板块 AI PC（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（9.29）或较入选价回落 5%（9.45）",
+        "entry_close": 9.95,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "600611",
+        "name": "大众交通",
+        "grade": "O",
+        "score": 82.2,
+        "close": 4.21,
+        "pct_chg": 9.92,
+        "turnover_rate": 8.59,
+        "amount_yi": 5.48,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/算力租赁/云计算",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 90.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 77.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.5%",
+          "量比 3.40",
+          "60日位置 39%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.92）或较入选价回落 5%（4.0）",
+        "entry_close": 4.21,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300532",
+        "name": "今天国际",
+        "grade": "O",
+        "score": 82.1,
+        "close": 7.76,
+        "pct_chg": 1.7,
+        "turnover_rate": 2.38,
+        "amount_yi": 1.11,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/信息技术服务(A股)/信息科技咨询与其它服务(A股)",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 60.0,
+          "volume": 95.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.1%",
+          "量比 1.04",
+          "60日位置 81%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（7.52）或较入选价回落 5%（7.37）",
+        "entry_close": 7.76,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "000860",
+        "name": "顺鑫农业",
+        "grade": "O",
+        "score": 82.0,
+        "close": 12.08,
+        "pct_chg": 10.02,
+        "turnover_rate": 4.07,
+        "amount_yi": 3.52,
+        "sector": "白酒",
+        "sector_score": 83.0,
+        "sector_tags": "白酒/白酒Ⅲ/北京",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 83.0,
+          "crowd": 82.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.1%",
+          "量比 1.99",
+          "60日位置 76%",
+          "主板块 白酒（强度 83.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（11.71）或较入选价回落 5%（11.48）",
+        "entry_close": 12.08,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002183",
+        "name": "怡 亚 通",
+        "grade": "O",
+        "score": 81.7,
+        "close": 3.89,
+        "pct_chg": 9.89,
+        "turnover_rate": 4.64,
+        "amount_yi": 4.54,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/华为鲲鹏",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 70.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 60.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方8.8%",
+          "量比 2.13",
+          "60日位置 54%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.58）或较入选价回落 5%（3.7）",
+        "entry_close": 3.89,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "603898",
+        "name": "好莱客",
+        "grade": "O",
+        "score": 81.6,
+        "close": 14.82,
+        "pct_chg": -0.47,
+        "turnover_rate": 5.64,
+        "amount_yi": 2.5,
+        "sector": "广东(除深圳)",
+        "sector_score": 82.0,
+        "sector_tags": "广东(除深圳)/智能家居/耐用消费品与服装(A股)",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 100.0,
+          "position": 50.0,
+          "sector": 82.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.5%",
+          "量比 1.42",
+          "60日位置 90%",
+          "主板块 广东(除深圳)（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（13.79）或较入选价回落 5%（14.08）",
+        "entry_close": 14.82,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "601698",
+        "name": "中国卫通",
+        "grade": "O",
+        "score": 81.4,
+        "close": 21.06,
+        "pct_chg": 2.83,
+        "turnover_rate": 1.11,
+        "amount_yi": 10.01,
+        "sector": "6G概念",
+        "sector_score": 95.0,
+        "sector_tags": "6G概念/京津冀城市群/北京",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 45.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方0.7%",
+          "量比 1.96",
+          "60日位置 40%",
+          "主板块 6G概念（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（20.92）或较入选价回落 5%（20.01）",
+        "entry_close": 21.06,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300383",
+        "name": "光环新网",
+        "grade": "O",
+        "score": 81.4,
+        "close": 9.79,
+        "pct_chg": 5.04,
+        "turnover_rate": 4.48,
+        "amount_yi": 7.82,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/华为鲲鹏",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.7%",
+          "量比 1.48",
+          "60日位置 39%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（9.44）或较入选价回落 5%（9.3）",
+        "entry_close": 9.79,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300674",
+        "name": "宇信科技",
+        "grade": "O",
+        "score": 81.4,
+        "close": 14.38,
+        "pct_chg": 4.43,
+        "turnover_rate": 3.95,
+        "amount_yi": 3.98,
+        "sector": "信息技术服务(A股)",
+        "sector_score": 95.0,
+        "sector_tags": "信息技术服务(A股)/信息科技咨询与其它服务(A股)/华为鲲鹏",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.0%",
+          "量比 1.43",
+          "60日位置 37%",
+          "主板块 信息技术服务(A股)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（13.83）或较入选价回落 5%（13.66）",
+        "entry_close": 14.38,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "301077",
+        "name": "星华新材",
+        "grade": "O",
+        "score": 81.4,
+        "close": 22.18,
+        "pct_chg": 10.9,
+        "turnover_rate": 11.47,
+        "amount_yi": 2.4,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/算力租赁/AI智能体",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 80.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 45.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方10.2%",
+          "量比 1.79",
+          "60日位置 73%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（20.13）或较入选价回落 5%（21.07）",
+        "entry_close": 22.18,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002063",
+        "name": "远光软件",
+        "grade": "O",
+        "score": 81.4,
+        "close": 5.14,
+        "pct_chg": 3.63,
+        "turnover_rate": 2.29,
+        "amount_yi": 2.06,
+        "sector": "华为鲲鹏",
+        "sector_score": 95.0,
+        "sector_tags": "华为鲲鹏/财税数字化/软件与服务(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 45.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方2.6%",
+          "量比 1.65",
+          "60日位置 51%",
+          "主板块 华为鲲鹏（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（5.01）或较入选价回落 5%（4.88）",
+        "entry_close": 5.14,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002819",
+        "name": "东方中科",
+        "grade": "O",
+        "score": 81.0,
+        "close": 18.93,
+        "pct_chg": 6.89,
+        "turnover_rate": 2.61,
+        "amount_yi": 1.15,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/华为海思概念股/存储芯片",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 60.0,
+          "volume": 80.0,
+          "position": 93.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.2%",
+          "量比 1.41",
+          "60日位置 29%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（18.34）或较入选价回落 5%（17.98）",
+        "entry_close": 18.93,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300229",
+        "name": "拓尔思",
+        "grade": "O",
+        "score": 80.8,
+        "close": 12.59,
+        "pct_chg": 4.83,
+        "turnover_rate": 3.7,
+        "amount_yi": 4.04,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/华为鲲鹏/网络安全",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 83.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.0%",
+          "量比 1.29",
+          "60日位置 62%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（12.11）或较入选价回落 5%（11.96）",
+        "entry_close": 12.59,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002912",
+        "name": "中新赛克",
+        "grade": "O",
+        "score": 80.8,
+        "close": 22.69,
+        "pct_chg": 6.43,
+        "turnover_rate": 7.95,
+        "amount_yi": 2.92,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/华为鲲鹏/电脑与外围设备(A股)",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 70.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.8%",
+          "量比 1.58",
+          "60日位置 40%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（21.66）或较入选价回落 5%（21.56）",
+        "entry_close": 22.69,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "002329",
+        "name": "皇氏集团",
+        "grade": "O",
+        "score": 80.7,
+        "close": 3.76,
+        "pct_chg": 5.03,
+        "turnover_rate": 7.75,
+        "amount_yi": 1.87,
+        "sector": "智慧城市",
+        "sector_score": 88.0,
+        "sector_tags": "智慧城市/乡村振兴/冷链物流",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 95.0,
+          "position": 88.0,
+          "sector": 88.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.1%",
+          "量比 1.28",
+          "60日位置 55%",
+          "主板块 智慧城市（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.65）或较入选价回落 5%（3.57）",
+        "entry_close": 3.76,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300738",
+        "name": "奥飞数据",
+        "grade": "O",
+        "score": 80.6,
+        "close": 16.1,
+        "pct_chg": 5.85,
+        "turnover_rate": 6.34,
+        "amount_yi": 10.03,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/算力租赁",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.1%",
+          "量比 1.66",
+          "60日位置 38%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（15.47）或较入选价回落 5%（15.29）",
+        "entry_close": 16.1,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "301682",
+        "name": "宏明电子",
+        "grade": "O",
+        "score": 80.6,
+        "close": 93.55,
+        "pct_chg": 1.33,
+        "turnover_rate": 12.32,
+        "amount_yi": 3.5,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/先进封装/半导体产品与设备Ⅱ(A股)",
+        "formulas": [
+          "回踩观察"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 68.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.3%",
+          "量比 1.18",
+          "60日位置 38%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（89.69）或较入选价回落 5%（88.87）",
+        "entry_close": 93.55,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "601789",
+        "name": "宁波建工",
+        "grade": "O",
+        "score": 80.6,
+        "close": 3.77,
+        "pct_chg": 3.01,
+        "turnover_rate": 5.17,
+        "amount_yi": 2.13,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/区块链/国资云",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 45.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方1.1%",
+          "量比 1.27",
+          "60日位置 40%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.73）或较入选价回落 5%（3.58）",
+        "entry_close": 3.77,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300997",
+        "name": "欢乐家",
+        "grade": "O",
+        "score": 80.5,
+        "close": 15.93,
+        "pct_chg": 7.2,
+        "turnover_rate": 5.12,
+        "amount_yi": 3.14,
+        "sector": "拼多多概念",
+        "sector_score": 88.0,
+        "sector_tags": "拼多多概念/软饮料/乡村振兴",
+        "formulas": [
+          "上穿20日线且放量"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 100.0,
+          "position": 88.0,
+          "sector": 88.0,
+          "crowd": 77.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方3.4%",
+          "量比 1.21",
+          "60日位置 45%",
+          "主板块 拼多多概念（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（15.41）或较入选价回落 5%（15.13）",
+        "entry_close": 15.93,
+        "trade_date": "2026-12-02"
+      },
+      {
+        "code": "300033",
+        "name": "同花顺",
+        "grade": "O",
+        "score": 80.4,
+        "close": 201.57,
+        "pct_chg": -0.19,
+        "turnover_rate": 2.56,
+        "amount_yi": 22.55,
+        "sector": "AIGC概念",
+        "sector_score": 88.0,
+        "sector_tags": "AIGC概念/AI智能体/AI语料",
+        "formulas": [
+          "回踩观察",
+          "回踩严格版"
+        ],
+        "hit_count": 2,
+        "dims": {
+          "trend": 65.0,
+          "volume": 30.0,
+          "position": 95.0,
+          "sector": 88.0,
+          "crowd": 90.0
+        },
+        "bonus": 8.0,
+        "reasons": [
+          "位于 MA20 上方0.5%",
+          "量比 0.84",
+          "60日位置 36%",
+          "主板块 AIGC概念（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（200.67）或较入选价回落 5%（191.49）",
+        "entry_close": 201.57,
+        "trade_date": "2026-12-02"
+      }
+    ],
+    "removed": [
+      {
+        "code": "600185",
+        "name": "珠免集团",
+        "grade": "O",
+        "score": 89.5,
+        "close": 4.86,
+        "pct_chg": -8.47,
+        "turnover_rate": 4.79,
+        "amount_yi": 4.5,
+        "sector": "广东(除深圳)",
+        "sector_score": 82.0,
+        "sector_tags": "广东(除深圳)/广东自贸区/珠三角城市群",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 88.0,
+          "sector": 82.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方10.7%",
+          "量比 1.45",
+          "60日位置 59%",
+          "主板块 广东(除深圳)（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（4.39）或较入选价回落 5%（4.62）",
+        "entry_close": 4.86,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002199",
+        "name": "东晶电子",
+        "grade": "O",
+        "score": 87.6,
+        "close": 11.36,
+        "pct_chg": -8.9,
+        "turnover_rate": 12.88,
+        "amount_yi": 3.48,
+        "sector": "元件",
+        "sector_score": 100.0,
+        "sector_tags": "元件/半导体产品与设备Ⅱ(A股)/被动元件",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 78.0,
+          "sector": 100.0,
+          "crowd": 67.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方12.3%",
+          "量比 1.03",
+          "60日位置 62%",
+          "主板块 元件（强度 100.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（10.11）或较入选价回落 5%（10.79）",
+        "entry_close": 11.36,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "000711",
+        "name": "京蓝科技",
+        "grade": "O",
+        "score": 84.8,
+        "close": 4.86,
+        "pct_chg": 9.95,
+        "turnover_rate": 15.04,
+        "amount_yi": 16.3,
+        "sector": "高贝塔值",
+        "sector_score": 92.0,
+        "sector_tags": "高贝塔值/无人机/物联网",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 100.0,
+          "position": 73.0,
+          "sector": 92.0,
+          "crowd": 45.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方27.7%",
+          "量比 1.05",
+          "60日位置 51%",
+          "主板块 高贝塔值（强度 92.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.81）或较入选价回落 5%（4.62）",
+        "entry_close": 4.86,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002165",
+        "name": "红 宝 丽",
+        "grade": "O",
+        "score": 84.6,
+        "close": 7.52,
+        "pct_chg": 9.94,
+        "turnover_rate": 22.68,
+        "amount_yi": 11.8,
+        "sector": "高贝塔值",
+        "sector_score": 92.0,
+        "sector_tags": "高贝塔值/近期强势/医疗器械概念",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 100.0,
+          "position": 80.0,
+          "sector": 92.0,
+          "crowd": 35.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方21.1%",
+          "量比 1.26",
+          "60日位置 57%",
+          "主板块 高贝塔值（强度 92.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（6.21）或较入选价回落 5%（7.14）",
+        "entry_close": 7.52,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002651",
+        "name": "利君股份",
+        "grade": "O",
+        "score": 83.4,
+        "close": 9.13,
+        "pct_chg": -9.96,
+        "turnover_rate": 15.95,
+        "amount_yi": 8.41,
+        "sector": "最近多板",
+        "sector_score": 92.0,
+        "sector_tags": "最近多板/军民融合/成飞概念",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 70.0,
+          "sector": 92.0,
+          "crowd": 60.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方17.7%",
+          "量比 1.55",
+          "60日位置 73%",
+          "主板块 最近多板（强度 92.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（7.76）或较入选价回落 5%（8.67）",
+        "entry_close": 9.13,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "000100",
+        "name": "TCL科技",
+        "grade": "O",
+        "score": 82.1,
+        "close": 4.81,
+        "pct_chg": -2.24,
+        "turnover_rate": 2.48,
+        "amount_yi": 23.97,
+        "sector": "AI PC",
+        "sector_score": 95.0,
+        "sector_tags": "AI PC/OLED/PCB概念",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 65.0,
+          "volume": 85.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 95.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方1.4%",
+          "量比 1.11",
+          "60日位置 62%",
+          "主板块 AI PC（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（4.74）或较入选价回落 5%（4.57）",
+        "entry_close": 4.81,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "688111",
+        "name": "金山办公",
+        "grade": "O",
+        "score": 82.1,
+        "close": 226.5,
+        "pct_chg": -3.67,
+        "turnover_rate": 1.07,
+        "amount_yi": 11.25,
+        "sector": "软件与服务(A股)",
+        "sector_score": 95.0,
+        "sector_tags": "软件与服务(A股)/AI智能体/云办公",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 60.0,
+          "volume": 85.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方1.4%",
+          "量比 1.12",
+          "60日位置 40%",
+          "主板块 软件与服务(A股)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（223.37）或较入选价回落 5%（215.17）",
+        "entry_close": 226.5,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600016",
+        "name": "民生银行",
+        "grade": "O",
+        "score": 81.2,
+        "close": 3.48,
+        "pct_chg": -1.69,
+        "turnover_rate": 0.94,
+        "amount_yi": 11.66,
+        "sector": "跨境支付(CIPS)",
+        "sector_score": 88.0,
+        "sector_tags": "跨境支付(CIPS)/京津冀城市群/北京",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 55.0,
+          "volume": 85.0,
+          "position": 93.0,
+          "sector": 88.0,
+          "crowd": 95.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方0.3%",
+          "量比 1.06",
+          "60日位置 28%",
+          "主板块 跨境支付(CIPS)（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.47）或较入选价回落 5%（3.31）",
+        "entry_close": 3.48,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002032",
+        "name": "苏 泊 尔",
+        "grade": "O",
+        "score": 80.9,
+        "close": 50.15,
+        "pct_chg": 0.7,
+        "turnover_rate": 0.53,
+        "amount_yi": 2.12,
+        "sector": "家用电器",
+        "sector_score": 82.0,
+        "sector_tags": "家用电器/小家电/小家电Ⅲ",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 100.0,
+          "position": 50.0,
+          "sector": 82.0,
+          "crowd": 80.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.0%",
+          "量比 1.05",
+          "60日位置 100%",
+          "主板块 家用电器（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（46.85）或较入选价回落 5%（47.64）",
+        "entry_close": 50.15,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600360",
+        "name": "华微电子",
+        "grade": "O",
+        "score": 80.4,
+        "close": 9.32,
+        "pct_chg": -3.92,
+        "turnover_rate": 6.97,
+        "amount_yi": 6.31,
+        "sector": "先进封装",
+        "sector_score": 95.0,
+        "sector_tags": "先进封装/半导体/半导体产品与设备Ⅱ(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 88.0,
+          "sector": 95.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.9%",
+          "量比 0.72",
+          "60日位置 38%",
+          "主板块 先进封装（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（8.64）或较入选价回落 5%（8.85）",
+        "entry_close": 9.32,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002453",
+        "name": "华软科技",
+        "grade": "O",
+        "score": 79.8,
+        "close": 4.73,
+        "pct_chg": -3.67,
+        "turnover_rate": 9.64,
+        "amount_yi": 2.94,
+        "sector": "最近多板",
+        "sector_score": 92.0,
+        "sector_tags": "最近多板/光刻胶/传感器",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 88.0,
+          "sector": 92.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方8.9%",
+          "量比 0.81",
+          "60日位置 42%",
+          "主板块 最近多板（强度 92.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（4.34）或较入选价回落 5%（4.49）",
+        "entry_close": 4.73,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002348",
+        "name": "高乐股份",
+        "grade": "O",
+        "score": 79.7,
+        "close": 8.28,
+        "pct_chg": -6.33,
+        "turnover_rate": 4.56,
+        "amount_yi": 3.5,
+        "sector": "算力租赁",
+        "sector_score": 95.0,
+        "sector_tags": "算力租赁/在线教育/广东(除深圳)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方11.3%",
+          "量比 0.67",
+          "60日位置 35%",
+          "主板块 算力租赁（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（7.44）或较入选价回落 5%（7.87）",
+        "entry_close": 8.28,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "601128",
+        "name": "常熟银行",
+        "grade": "O",
+        "score": 79.6,
+        "close": 6.29,
+        "pct_chg": 0.64,
+        "turnover_rate": 2.16,
+        "amount_yi": 4.95,
+        "sector": "含可转债",
+        "sector_score": 82.0,
+        "sector_tags": "含可转债/苏锡常都市圈/农商行",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 40.0,
+          "volume": 100.0,
+          "position": 95.0,
+          "sector": 82.0,
+          "crowd": 95.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 下方0.8%",
+          "量比 1.01",
+          "60日位置 47%",
+          "主板块 含可转债（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（6.34）或较入选价回落 5%（5.98）",
+        "entry_close": 6.29,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "301391",
+        "name": "卡莱特",
+        "grade": "O",
+        "score": 79.2,
+        "close": 72.2,
+        "pct_chg": -12.55,
+        "turnover_rate": 16.52,
+        "amount_yi": 11.57,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/电脑与外围设备(A股)/软件与服务(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 85.0,
+          "position": 52.0,
+          "sector": 95.0,
+          "crowd": 52.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方51.8%",
+          "量比 1.02",
+          "60日位置 79%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（47.58）或较入选价回落 5%（68.59）",
+        "entry_close": 72.2,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "603195",
+        "name": "公牛集团",
+        "grade": "O",
+        "score": 79.2,
+        "close": 41.2,
+        "pct_chg": -0.17,
+        "turnover_rate": 0.27,
+        "amount_yi": 2.0,
+        "sector": "抖音概念(字节概念)",
+        "sector_score": 88.0,
+        "sector_tags": "抖音概念(字节概念)/腾讯概念/充电桩",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 80.0,
+          "volume": 80.0,
+          "position": 68.0,
+          "sector": 88.0,
+          "crowd": 80.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.8%",
+          "量比 1.00",
+          "60日位置 98%",
+          "主板块 抖音概念(字节概念)（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（39.32）或较入选价回落 5%（39.14）",
+        "entry_close": 41.2,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "688256",
+        "name": "寒武纪",
+        "grade": "O",
+        "score": 79.1,
+        "close": 1067.2,
+        "pct_chg": -6.79,
+        "turnover_rate": 1.91,
+        "amount_yi": 129.41,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/先进封装/半导体",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方14.1%",
+          "量比 0.83",
+          "60日位置 79%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（935.46）或较入选价回落 5%（1013.84）",
+        "entry_close": 1067.2,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "301095",
+        "name": "广立微",
+        "grade": "O",
+        "score": 79.0,
+        "close": 66.18,
+        "pct_chg": -7.09,
+        "turnover_rate": 9.73,
+        "amount_yi": 11.42,
+        "sector": "光刻机",
+        "sector_score": 95.0,
+        "sector_tags": "光刻机/共封装光学(CPO)/国家大基金持股",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方13.8%",
+          "量比 0.77",
+          "60日位置 56%",
+          "主板块 光刻机（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（58.18）或较入选价回落 5%（62.87）",
+        "entry_close": 66.18,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002026",
+        "name": "山东威达",
+        "grade": "O",
+        "score": 78.6,
+        "close": 12.91,
+        "pct_chg": -1.68,
+        "turnover_rate": 5.74,
+        "amount_yi": 3.25,
+        "sector": "新型工业化",
+        "sector_score": 88.0,
+        "sector_tags": "新型工业化/充电桩/创投",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 85.0,
+          "position": 60.0,
+          "sector": 88.0,
+          "crowd": 63.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方17.1%",
+          "量比 1.29",
+          "60日位置 93%",
+          "主板块 新型工业化（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（11.03）或较入选价回落 5%（12.26）",
+        "entry_close": 12.91,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "605018",
+        "name": "长华集团",
+        "grade": "O",
+        "score": 78.1,
+        "close": 13.44,
+        "pct_chg": -3.31,
+        "turnover_rate": 10.87,
+        "amount_yi": 7.24,
+        "sector": "工业互联网",
+        "sector_score": 88.0,
+        "sector_tags": "工业互联网/近期强势/共同富裕示范区",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 85.0,
+          "position": 60.0,
+          "sector": 88.0,
+          "crowd": 60.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方21.2%",
+          "量比 1.38",
+          "60日位置 90%",
+          "主板块 工业互联网（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（11.09）或较入选价回落 5%（12.77）",
+        "entry_close": 13.44,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "603360",
+        "name": "百傲化学",
+        "grade": "O",
+        "score": 77.9,
+        "close": 11.41,
+        "pct_chg": -5.07,
+        "turnover_rate": 5.71,
+        "amount_yi": 4.66,
+        "sector": "光刻机",
+        "sector_score": 95.0,
+        "sector_tags": "光刻机/存储芯片/辽中南城市群",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方12.3%",
+          "量比 0.79",
+          "60日位置 55%",
+          "主板块 光刻机（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（10.16）或较入选价回落 5%（10.84）",
+        "entry_close": 11.41,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002077",
+        "name": "大港股份",
+        "grade": "O",
+        "score": 77.8,
+        "close": 13.47,
+        "pct_chg": -6.26,
+        "turnover_rate": 12.12,
+        "amount_yi": 9.57,
+        "sector": "集成电路封测",
+        "sector_score": 100.0,
+        "sector_tags": "集成电路封测/先进封装/半导体",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 100.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方12.4%",
+          "量比 0.81",
+          "60日位置 66%",
+          "主板块 集成电路封测（强度 100.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（11.98）或较入选价回落 5%（12.8）",
+        "entry_close": 13.47,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "301348",
+        "name": "蓝箭电子",
+        "grade": "O",
+        "score": 77.8,
+        "close": 21.91,
+        "pct_chg": -6.21,
+        "turnover_rate": 14.87,
+        "amount_yi": 6.38,
+        "sector": "集成电路封测",
+        "sector_score": 100.0,
+        "sector_tags": "集成电路封测/东数西算(算力)/先进封装",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 100.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方9.7%",
+          "量比 0.76",
+          "60日位置 73%",
+          "主板块 集成电路封测（强度 100.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（19.97）或较入选价回落 5%（20.81）",
+        "entry_close": 21.91,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002749",
+        "name": "国光股份",
+        "grade": "O",
+        "score": 77.5,
+        "close": 9.03,
+        "pct_chg": -3.73,
+        "turnover_rate": 3.04,
+        "amount_yi": 1.51,
+        "sector": "乡村振兴",
+        "sector_score": 82.0,
+        "sector_tags": "乡村振兴/四川/农药",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 25.0,
+          "position": 88.0,
+          "sector": 82.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方5.7%",
+          "量比 0.55",
+          "60日位置 56%",
+          "主板块 乡村振兴（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（8.55）或较入选价回落 5%（8.58）",
+        "entry_close": 9.03,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "688279",
+        "name": "峰岹科技",
+        "grade": "O",
+        "score": 77.3,
+        "close": 173.6,
+        "pct_chg": -9.74,
+        "turnover_rate": 4.85,
+        "amount_yi": 8.11,
+        "sector": "半导体",
+        "sector_score": 95.0,
+        "sector_tags": "半导体/半导体产品与设备Ⅱ(A股)/半导体产品与设备Ⅲ(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 40.0,
+          "volume": 85.0,
+          "position": 95.0,
+          "sector": 95.0,
+          "crowd": 82.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 下方6.0%",
+          "量比 1.41",
+          "60日位置 34%",
+          "主板块 半导体（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（184.76）或较入选价回落 5%（164.92）",
+        "entry_close": 173.6,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "002414",
+        "name": "高德红外",
+        "grade": "O",
+        "score": 77.2,
+        "close": 10.69,
+        "pct_chg": -3.35,
+        "turnover_rate": 1.81,
+        "amount_yi": 6.63,
+        "sector": "先进封装",
+        "sector_score": 95.0,
+        "sector_tags": "先进封装/华为昇腾/军工电子",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 30.0,
+          "position": 81.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方4.9%",
+          "量比 0.70",
+          "60日位置 35%",
+          "主板块 先进封装（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（10.19）或较入选价回落 5%（10.16）",
+        "entry_close": 10.69,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "300287",
+        "name": "飞利信",
+        "grade": "O",
+        "score": 76.8,
+        "close": 3.95,
+        "pct_chg": -6.18,
+        "turnover_rate": 8.92,
+        "amount_yi": 4.73,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/信息技术服务(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 70.0,
+          "sector": 95.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方10.0%",
+          "量比 0.87",
+          "60日位置 73%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.59）或较入选价回落 5%（3.75）",
+        "entry_close": 3.95,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "603206",
+        "name": "嘉环科技",
+        "grade": "O",
+        "score": 76.8,
+        "close": 15.26,
+        "pct_chg": -8.18,
+        "turnover_rate": 7.1,
+        "amount_yi": 3.36,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/信息技术服务(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 70.0,
+          "sector": 95.0,
+          "crowd": 85.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方8.4%",
+          "量比 0.83",
+          "60日位置 69%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（14.08）或较入选价回落 5%（14.5）",
+        "entry_close": 15.26,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "300940",
+        "name": "南极光",
+        "grade": "O",
+        "score": 76.8,
+        "close": 13.3,
+        "pct_chg": -9.83,
+        "turnover_rate": 10.37,
+        "amount_yi": 2.28,
+        "sector": "OLED",
+        "sector_score": 95.0,
+        "sector_tags": "OLED/半导体产品与设备Ⅱ(A股)/LED",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方8.5%",
+          "量比 0.67",
+          "60日位置 63%",
+          "主板块 OLED（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（12.26）或较入选价回落 5%（12.63）",
+        "entry_close": 13.3,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600499",
+        "name": "科达制造",
+        "grade": "O",
+        "score": 76.7,
+        "close": 12.72,
+        "pct_chg": -2.45,
+        "turnover_rate": 1.37,
+        "amount_yi": 3.35,
+        "sector": "新型工业化",
+        "sector_score": 88.0,
+        "sector_tags": "新型工业化/佛山/充电桩",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 15.0,
+          "position": 88.0,
+          "sector": 88.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方6.5%",
+          "量比 0.65",
+          "60日位置 54%",
+          "主板块 新型工业化（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（11.94）或较入选价回落 5%（12.08）",
+        "entry_close": 12.72,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600282",
+        "name": "南钢股份",
+        "grade": "O",
+        "score": 76.7,
+        "close": 4.47,
+        "pct_chg": -0.45,
+        "turnover_rate": 0.63,
+        "amount_yi": 1.74,
+        "sector": "工业互联网",
+        "sector_score": 88.0,
+        "sector_tags": "工业互联网/数据要素/C2M概念",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 45.0,
+          "volume": 80.0,
+          "position": 88.0,
+          "sector": 88.0,
+          "crowd": 95.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方0.9%",
+          "量比 1.19",
+          "60日位置 44%",
+          "主板块 工业互联网（强度 88.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（4.43）或较入选价回落 5%（4.25）",
+        "entry_close": 4.47,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "000635",
+        "name": "英 力 特",
+        "grade": "O",
+        "score": 76.4,
+        "close": 7.67,
+        "pct_chg": -8.25,
+        "turnover_rate": 13.35,
+        "amount_yi": 3.85,
+        "sector": "股权转让(并购重组)",
+        "sector_score": 82.0,
+        "sector_tags": "股权转让(并购重组)/近期并购/氢能源",
+        "formulas": [
+          "五指标全灭 · 待启动池",
+          "深跌待启动 · 乖离<-8"
+        ],
+        "hit_count": 2,
+        "dims": {
+          "trend": 15.0,
+          "volume": 85.0,
+          "position": 100.0,
+          "sector": 82.0,
+          "crowd": 75.0
+        },
+        "bonus": 8.0,
+        "reasons": [
+          "位于 MA20 下方9.3%",
+          "量比 1.05",
+          "60日位置 30%",
+          "主板块 股权转让(并购重组)（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（8.46）或较入选价回落 5%（7.29）",
+        "entry_close": 7.67,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "300502",
+        "name": "新易盛",
+        "grade": "O",
+        "score": 76.4,
+        "close": 220.92,
+        "pct_chg": -8.1,
+        "turnover_rate": 7.45,
+        "amount_yi": 212.01,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/共封装光学(CPO)/通信网络设备及器件",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 30.0,
+          "position": 86.0,
+          "sector": 95.0,
+          "crowd": 78.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方17.5%",
+          "量比 0.83",
+          "60日位置 21%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（187.96）或较入选价回落 5%（209.87）",
+        "entry_close": 220.92,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "603887",
+        "name": "城地香江",
+        "grade": "O",
+        "score": 75.8,
+        "close": 8.92,
+        "pct_chg": -9.26,
+        "turnover_rate": 14.05,
+        "amount_yi": 7.75,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/软件与服务(A股)",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 95.0,
+          "crowd": 68.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方10.2%",
+          "量比 0.88",
+          "60日位置 69%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（8.09）或较入选价回落 5%（8.47）",
+        "entry_close": 8.92,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "603004",
+        "name": "鼎龙科技",
+        "grade": "O",
+        "score": 75.6,
+        "close": 20.04,
+        "pct_chg": -7.86,
+        "turnover_rate": 19.69,
+        "amount_yi": 2.37,
+        "sector": "光刻胶",
+        "sector_score": 89.0,
+        "sector_tags": "光刻胶/其他化学制品/化学制品",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 78.0,
+          "sector": 89.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方10.6%",
+          "量比 0.77",
+          "60日位置 69%",
+          "主板块 光刻胶（强度 89.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（18.12）或较入选价回落 5%（19.04）",
+        "entry_close": 20.04,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "688316",
+        "name": "青云科技-U",
+        "grade": "O",
+        "score": 75.2,
+        "close": 50.8,
+        "pct_chg": -6.96,
+        "turnover_rate": 11.95,
+        "amount_yi": 2.97,
+        "sector": "东数西算(算力)",
+        "sector_score": 95.0,
+        "sector_tags": "东数西算(算力)/信息技术服务(A股)/华为鲲鹏",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 70.0,
+          "sector": 95.0,
+          "crowd": 75.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方7.4%",
+          "量比 0.80",
+          "60日位置 77%",
+          "主板块 东数西算(算力)（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（47.31）或较入选价回落 5%（48.26）",
+        "entry_close": 50.8,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600459",
+        "name": "贵研铂业",
+        "grade": "O",
+        "score": 74.8,
+        "close": 15.04,
+        "pct_chg": -1.05,
+        "turnover_rate": 2.08,
+        "amount_yi": 2.56,
+        "sector": "PCB概念",
+        "sector_score": 95.0,
+        "sector_tags": "PCB概念/MLCC概念/PM2.5",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 15.0,
+          "volume": 100.0,
+          "position": 93.0,
+          "sector": 95.0,
+          "crowd": 90.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 下方3.3%",
+          "量比 1.07",
+          "60日位置 21%",
+          "主板块 PCB概念（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（15.55）或较入选价回落 5%（14.29）",
+        "entry_close": 15.04,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600227",
+        "name": "赤天化",
+        "grade": "O",
+        "score": 74.3,
+        "close": 3.39,
+        "pct_chg": -5.83,
+        "turnover_rate": 16.08,
+        "amount_yi": 7.04,
+        "sector": "最近多板",
+        "sector_score": 92.0,
+        "sector_tags": "最近多板/乡村振兴/减持计划",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 90.0,
+          "volume": 30.0,
+          "position": 86.0,
+          "sector": 92.0,
+          "crowd": 68.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方6.6%",
+          "量比 0.77",
+          "60日位置 23%",
+          "主板块 最近多板（强度 92.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（3.18）或较入选价回落 5%（3.22）",
+        "entry_close": 3.39,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600535",
+        "name": "天士力",
+        "grade": "O",
+        "score": 74.2,
+        "close": 14.21,
+        "pct_chg": -0.7,
+        "turnover_rate": 1.04,
+        "amount_yi": 2.22,
+        "sector": "京津冀城市群",
+        "sector_score": 82.0,
+        "sector_tags": "京津冀城市群/智能医疗/重组蛋白",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 30.0,
+          "volume": 85.0,
+          "position": 95.0,
+          "sector": 82.0,
+          "crowd": 95.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 下方0.3%",
+          "量比 1.05",
+          "60日位置 52%",
+          "主板块 京津冀城市群（强度 82.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（14.26）或较入选价回落 5%（13.5）",
+        "entry_close": 14.21,
+        "trade_date": "2026-12-01"
+      },
+      {
+        "code": "600156",
+        "name": "华升股份",
+        "grade": "O",
+        "score": 74.0,
+        "close": 9.51,
+        "pct_chg": -10.03,
+        "turnover_rate": 13.66,
+        "amount_yi": 5.45,
+        "sector": "5G",
+        "sector_score": 95.0,
+        "sector_tags": "5G/东数西算(算力)/算力租赁",
+        "formulas": [
+          "五指标全灭 · 待启动池"
+        ],
+        "hit_count": 1,
+        "dims": {
+          "trend": 100.0,
+          "volume": 30.0,
+          "position": 70.0,
+          "sector": 95.0,
+          "crowd": 67.0
+        },
+        "bonus": 0.0,
+        "reasons": [
+          "位于 MA20 上方17.6%",
+          "量比 0.55",
+          "60日位置 76%",
+          "主板块 5G（强度 95.0）"
+        ],
+        "invalidate_if": "收盘跌破 MA20（8.09）或较入选价回落 5%（9.03）",
+        "entry_close": 9.51,
+        "trade_date": "2026-12-01"
+      }
+    ],
+    "previous": "2026-12-01"
+  }
+}

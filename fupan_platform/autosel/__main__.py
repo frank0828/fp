@@ -11,17 +11,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="autosel", description="每日自动选股（L0~L6）")
     parser.add_argument("--date", default=None, help="交易日 YYYYMMDD 或 YYYY-MM-DD，缺省用面板最新日")
     parser.add_argument("--skip-backfill", action="store_true", help="跳过 L6 回填与台账记账")
+    parser.add_argument("--backtest", action="store_true",
+                        help="回测模式：补跑历史日期，只写 history_backtest/ 与 ledger_backtest.jsonl，"
+                             "不覆盖 latest、不改实盘公式权重")
     parser.add_argument("--json", action="store_true", help="直接打印完整输出契约")
     args = parser.parse_args(argv)
 
-    payload = run(args.date, skip_backfill=args.skip_backfill)
+    payload = run(args.date, skip_backfill=args.skip_backfill, backtest=args.backtest)
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if payload.get("status") in ("ok", "no_candidate", "skipped") else 1
 
     status = payload.get("status")
     state = payload.get("state") or {}
-    print("交易日 %s ｜ %s" % (payload.get("trade_date"), payload.get("status_text") or status))
+    mode_tag = "【回测】" if payload.get("mode") == "backtest" else ""
+    print("%s交易日 %s ｜ %s" % (mode_tag, payload.get("trade_date"),
+                                payload.get("status_text") or status))
     if state:
         print("情绪温度 %s ｜ %s ｜ 置信度 %s ｜ 3日方向 %s"
               % (state.get("score"), state.get("state_cn"),
@@ -44,7 +49,8 @@ def main(argv=None):
     for warning in payload.get("warnings") or []:
         print("告警：%s" % warning)
     if payload.get("paths"):
-        print("输出：%s" % payload["paths"].get("latest_html"))
+        paths = payload["paths"]
+        print("输出：%s" % (paths.get("latest_html") or paths.get("day_html")))
     return 0 if status in ("ok", "no_candidate", "skipped") else 1
 
 

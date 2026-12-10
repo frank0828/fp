@@ -20,6 +20,26 @@ from . import config, panel
 LEDGER = config.RESULTS_DIR / "ledger.jsonl"
 CALIB = config.RESULTS_DIR / "calibration.json"
 
+# 回测模式（--backtest）：台账与校准全部走独立文件，绝不碰实盘那一份。
+# 实盘台账是可追溯的交易留痕；回测台账是事后补算，两者混在一起会让
+# calibration() 拿已知答案去调权重。
+_BACKTEST = False
+
+
+def use_backtest(flag):
+    """切换记账目标。True：写 ledger_backtest.jsonl / calibration_backtest.json。"""
+    global _BACKTEST
+    _BACKTEST = bool(flag)
+    return _BACKTEST
+
+
+def _ledger_path():
+    return config.LEDGER_BACKTEST if _BACKTEST else LEDGER
+
+
+def _calib_path():
+    return config.CALIB_BACKTEST if _BACKTEST else CALIB
+
 PRICE_COLS = ["code", "dt", "open", "high", "low", "close", "is_limit_up", "MA20"]
 
 
@@ -34,10 +54,11 @@ def _num(value):
 
 
 def read_ledger():
-    if not LEDGER.exists():
+    path = _ledger_path()
+    if not path.exists():
         return []
     records = []
-    with open(LEDGER, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -50,18 +71,19 @@ def read_ledger():
 
 
 def write_ledger(records):
-    config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = _ledger_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     cutoff = None
     dates = sorted({r.get("date") for r in records if r.get("date")})
     if len(dates) > config.LEDGER_KEEP_DAYS:
         cutoff = dates[-config.LEDGER_KEEP_DAYS]
-    temp = LEDGER.with_name(LEDGER.name + ".tmp")
+    temp = path.with_name(path.name + ".tmp")
     with open(temp, "w", encoding="utf-8") as f:
         for record in records:
             if cutoff and (record.get("date") or "") < cutoff:
                 continue
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    os.replace(temp, LEDGER)
+    os.replace(temp, path)
 
 
 def record_picks(picks, state, trade_date):
@@ -257,12 +279,13 @@ def save_calibration(state):
         },
     }
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    temp = CALIB.with_name(CALIB.name + ".tmp")
+    calib_path = _calib_path()
+    temp = calib_path.with_name(calib_path.name + ".tmp")
     temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temp, CALIB)
-    # 月度校准留档：当月第一次运行就把分位基准快照存一份
+    os.replace(temp, calib_path)
+    # 月度校准留档：当月第一次运行就把分位基准快照存一份（仅实盘）
     month = (state.get("trade_date") or "")[:7]
-    if month:
+    if month and not _BACKTEST:
         archive = config.RESULTS_DIR / ("calibration_%s.json" % month)
         if not archive.exists():
             archive.write_text(json.dumps(payload["baseline"], ensure_ascii=False, indent=2),
@@ -271,10 +294,11 @@ def save_calibration(state):
 
 
 def load_weights():
-    if not CALIB.exists():
+    path = _calib_path()
+    if not path.exists():
         return {}, []
     try:
-        data = json.loads(CALIB.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return {}, []
     return data.get("weights") or {}, data.get("paused") or []

@@ -175,45 +175,80 @@
     return h + '</div>';
   }
 
-  function pct(v) {
+  function pct(v, sign) {
     if (v === null || v === undefined || v === '') return '—';
     var n = Number(v) * 100;
-    return isNaN(n) ? '—' : n.toFixed(2);
+    if (isNaN(n)) return '—';
+    return (sign && n > 0 ? '+' : '') + n.toFixed(2);
   }
 
-  // 回填明细：把 ledger.jsonl 每一条摆开，聚合数字才能被核对
+  // 样本概览：只数 ≠ 样本量，同一天的名单同涨同跌，必须按交易日算
+  function sampleLine(label, rows, stats, color) {
+    var daySet = {};
+    rows.forEach(function (r) { if (r.date) daySet[r.date] = 1; });
+    var nd = Object.keys(daySet).length;
+    var filled = rows.filter(function (r) { return r.close_premium != null; }).length;
+    var o = (stats || {}).overall || null;
+    var h = '<div style="font-size:11.5px;line-height:1.9">' +
+      '<b style="color:' + color + '">' + esc(label) + '</b>：台账 ' + rows.length + ' 条，已回填 ' +
+      filled + ' 条，覆盖 <b>' + nd + '</b> 个交易日';
+    if (o && o.n) {
+      h += ' ｜ 胜率 <b>' + num((o.win_rate || 0) * 100, 1) + '%</b>' +
+        ' ｜ 平均溢价 <b class="' + sgn(o.avg_premium) + '">' + pct(o.avg_premium, true) + '%</b>' +
+        ' ｜ 最大回撤 ' + num((o.max_drawdown || 0) * 100, 2) + '%' +
+        ' ｜ 失效率 ' + num((o.invalidate_rate || 0) * 100, 0) + '%';
+    }
+    if (nd <= 1) {
+      h += '<br><span style="color:var(--accent)">只覆盖 1 个交易日——同涨同跌，' +
+        '把「只数」当样本量会严重高估可信度。</span>';
+    }
+    return h + '</div>';
+  }
+
+  // 回填明细：实盘 + 回测摆在一张表里，按日期串起来才看得出策略在什么行情下有效
   function ledgerTable() {
     if (!S.ledger) return '<div class="dim" style="margin-top:10px">正在读取台账明细…</div>';
-    var all = S.ledger.items || [];
-    if (!all.length) {
+    var live = S.ledger.items || [];
+    var bt = (S.ledger.backtest || {}).items || [];
+    if (!live.length && !bt.length) {
       return '<div class="dim" style="margin-top:10px">台账为空：还没有跑过选股，或没有历史名单。</div>';
     }
-    var rows = all.filter(function (r) { return r.close_premium != null; });
-    var daySet = {};
-    all.forEach(function (r) { if (r.date) daySet[r.date] = 1; });
-    var nd = Object.keys(daySet).length;
+
+    var rows = [];
+    live.forEach(function (r) { rows.push({ src: 'live', r: r }); });
+    bt.forEach(function (r) { rows.push({ src: 'bt', r: r }); });
+    rows.sort(function (a, b) {
+      if (a.r.date !== b.r.date) return a.r.date < b.r.date ? 1 : -1;
+      return (b.r.close_premium || 0) - (a.r.close_premium || 0);
+    });
 
     var h = '<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">';
-    // 口径 + 样本集中度：单日样本的胜率没有统计意义，必须写在明面上
     h += '<div class="dim" style="font-size:11px;line-height:1.9">' +
       '<b>口径</b>：入选价 = 名单当日收盘价；收盘溢价 = T+1 收盘 / 入选价 - 1（≠ 次日开盘买入的收益）；' +
       '开盘溢价 = T+1 开盘 / 入选价 - 1；最高/最低 = T+1 最高/最低 / 入选价 - 1；' +
-      '失效 = T+1 收盘跌破 MA20，或较入选价回落 ≥ 5%。' +
-      '<br><b>样本</b>：台账 ' + all.length + ' 条，其中 ' + rows.length + ' 条已回填，覆盖 <b>' + nd + '</b> 个交易日。' +
-      (nd <= 1 ? '<span style="color:var(--accent)"> 只覆盖 1 个交易日——同一天的名单同涨同跌（高度相关），' +
-        '样本量要按「交易日」算而不是按「只数」算，因此这里的胜率/溢价只代表那一天，不能外推。</span>' : '') +
-      '</div>';
-    rows.sort(function (a, b) {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return (b.close_premium || 0) - (a.close_premium || 0);
-    });
-    h += '<div style="overflow:auto;max-height:420px;margin-top:8px">';
-    h += '<table style="min-width:1240px;white-space:nowrap"><thead><tr>' +
-      '<th>入选日</th><th>代码</th><th>名称</th><th>级别</th><th>总分</th><th>入选价</th>' +
+      '失效 = T+1 收盘跌破 MA20，或较入选价回落 ≥ 5%。</div>';
+    h += sampleLine('实盘台账', live, S.ledger.stats, '#3fb950');
+    if (bt.length) {
+      h += sampleLine('回测台账（--backtest 补跑历史）', bt,
+        (S.ledger.backtest || {}).stats, '#d29922');
+      var bp = (S.ledger.backtest || {}).paused || [];
+      if (bp.length) {
+        h += '<div class="dim" style="font-size:11px">回测给出的暂停/降权：' +
+          '<b>' + esc(bp.join('、')) + '</b>　<span style="color:var(--accent)">仅供参考，' +
+          '不写入实盘权重</span></div>';
+      }
+    }
+
+    h += '<div style="overflow:auto;max-height:460px;margin-top:8px">';
+    h += '<table style="min-width:1310px;white-space:nowrap"><thead><tr>' +
+      '<th>来源</th><th>入选日</th><th>代码</th><th>名称</th><th>级别</th><th>总分</th><th>入选价</th>' +
       '<th>开盘%</th><th>收盘%</th><th>最高%</th><th>最低%</th><th>涨停</th><th>失效</th>' +
       '<th>3日%</th><th>5日%</th><th>板块</th><th>命中公式</th></tr></thead><tbody>';
-    rows.forEach(function (r) {
-      h += '<tr><td>' + esc(r.date) + '</td><td>' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
+    rows.forEach(function (item) {
+      var r = item.r;
+      var bg = item.src === 'bt' ? ' style="background:rgba(210,153,34,.06)"' : '';
+      h += '<tr' + bg + '><td class="dim">' + (item.src === 'bt' ? '回测' : '实盘') + '</td>' +
+        '<td>' + esc(r.date) + '</td><td>' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
         '<td>' + esc(GRADE_CN[r.grade] || r.grade || '') + '</td><td>' + num(r.score, 1) + '</td>' +
         '<td>' + num(r.entry_close, 2) + '</td>' +
         '<td class="' + sgn(r.open_premium) + '">' + pct(r.open_premium) + '</td>' +

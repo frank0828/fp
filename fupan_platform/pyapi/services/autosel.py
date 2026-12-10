@@ -11,6 +11,7 @@ import os
 RESULTS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "autosel_results")
 HISTORY = os.path.join(RESULTS, "history")
+HISTORY_BT = os.path.join(RESULTS, "history_backtest")
 
 
 def _read(path):
@@ -81,20 +82,39 @@ def history(limit=40):
     return {"ok": True, "items": items}
 
 
-def ledger():
-    path = os.path.join(RESULTS, "ledger.jsonl")
+def _read_jsonl(path, limit=300):
     rows = []
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    continue
-    calib = _read(os.path.join(RESULTS, "calibration.json")) or {}
-    return {"ok": True, "count": len(rows), "items": rows[-300:],
-            "weights": calib.get("weights") or {}, "paused": calib.get("paused") or [],
+    if not os.path.exists(path):
+        return rows
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    return rows[-limit:]
+
+
+def _calib_view(name):
+    calib = _read(os.path.join(RESULTS, name)) or {}
+    return {"weights": calib.get("weights") or {},
+            "paused": calib.get("paused") or [],
             "stats": calib.get("stats") or {}}
+
+
+def ledger():
+    """实盘台账 + 回测台账分两套返回。
+
+    回测（--backtest 补跑历史）单独记账，它的权重/暂停只写 calibration_backtest.json，
+    不参与实盘公式校准。
+    """
+    live = _read_jsonl(os.path.join(RESULTS, "ledger.jsonl"))
+    backtest = _read_jsonl(os.path.join(RESULTS, "ledger_backtest.jsonl"))
+    out = {"ok": True, "count": len(live), "items": live}
+    out.update(_calib_view("calibration.json"))
+    out["backtest"] = {"count": len(backtest), "items": backtest}
+    out["backtest"].update(_calib_view("calibration_backtest.json"))
+    return out
