@@ -79,6 +79,7 @@ DEGRADE_WINDOW = 20         # 短窗口（交易日）
 PAUSE_WINDOW = 40           # 长窗口，低于阈值则暂停该公式
 INVALIDATE_DROP = 0.95      # 较入选价回落 5% 视为失效
 LEDGER_KEEP_DAYS = 400      # 台账保留天数
+HORIZONS = (1, 2, 3, 4, 5)  # 台账回测周期：T+1 ~ T+5 每个交易日都留痕
 
 # 回测隔离（python -m autosel --backtest --date YYYYMMDD）
 # 补跑历史日期属于“事后回测”，不能跟实盘留痕混在一起：

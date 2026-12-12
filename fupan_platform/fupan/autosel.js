@@ -239,7 +239,7 @@
     var daySet = {};
     rows.forEach(function (r) { if (r.date) daySet[r.date] = 1; });
     var nd = Object.keys(daySet).length;
-    var filled = rows.filter(function (r) { return r.close_premium != null; }).length;
+    var filled = rows.filter(function (r) { return hval(r, 1) !== null; }).length;
     var o = (stats || {}).overall || null;
     var h = '<div style="font-size:11.5px;line-height:1.9">' +
       '<b style="color:' + color + '">' + esc(label) + '</b>：台账 ' + rows.length + ' 条，已回填 ' +
@@ -250,11 +250,128 @@
         ' ｜ 最大回撤 ' + num((o.max_drawdown || 0) * 100, 2) + '%' +
         ' ｜ 失效率 ' + num((o.invalidate_rate || 0) * 100, 0) + '%';
     }
+    var full5 = rows.filter(function (r) { return hval(r, 5) !== null; }).length;
+    if (filled) {
+      h += ' ｜ T+5 已齐 <b>' + full5 + '</b> 条';
+    }
     if (nd <= 1) {
       h += '<br><span style="color:var(--accent)">只覆盖 1 个交易日——同涨同跌，' +
         '把「只数」当样本量会严重高估可信度。</span>';
     }
     return h + '</div>';
+  }
+
+  // ---------- T+1~T+5 逐日回测 ----------
+  var HORIZONS = [1, 2, 3, 4, 5];
+
+  // 单只票第 n 个交易日的收盘溢价（老台账只有 close_premium，T+1 兼容）
+  function hval(r, n) {
+    var v = r['premium_' + n + 'd'];
+    if ((v === null || v === undefined || v === '') && n === 1) v = r.close_premium;
+    if (v === null || v === undefined || v === '') return null;
+    var x = Number(v);
+    return isNaN(x) ? null : x;
+  }
+
+  function hbucket(rows, n) {
+    var vals = [];
+    rows.forEach(function (r) { var v = hval(r, n); if (v !== null) vals.push(v); });
+    if (!vals.length) return null;
+    var wins = 0, sum = 0;
+    vals.forEach(function (v) { if (v > 0) wins++; sum += v; });
+    var s = vals.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return {
+      n: vals.length, win: wins / vals.length, avg: sum / vals.length,
+      median: s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2,
+      best: s[s.length - 1], worst: s[0]
+    };
+  }
+
+  function meanOf(rows, key) {
+    var vals = [];
+    rows.forEach(function (r) {
+      var v = r[key];
+      if (v !== null && v !== undefined && v !== '') { var x = Number(v); if (!isNaN(x)) vals.push(x); }
+    });
+    if (!vals.length) return null;
+    return vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+  }
+
+  function minOf(rows, key) {
+    var vals = [];
+    rows.forEach(function (r) {
+      var v = r[key];
+      if (v !== null && v !== undefined && v !== '') { var x = Number(v); if (!isNaN(x)) vals.push(x); }
+    });
+    return vals.length ? Math.min.apply(null, vals) : null;
+  }
+
+  // 周期汇总：每一行是一个持有期（T+1 ~ T+5）。表格套横向滚动容器，窄屏不挤压。
+  function horizonTable(label, rows, color) {
+    var any = rows.some(function (r) { return hval(r, 1) !== null; });
+    if (!any) return '';
+    var h = '<div style="margin-top:10px;font-size:11.5px">' +
+      '<b style="color:' + color + '">' + esc(label) + ' · T+1~T+5 收益与胜率</b>' +
+      '<span class="dim">（以入选日收盘价为成本，持有到第 N 个交易日收盘；胜率 = 收益>0 占比）</span></div>';
+    h += '<div style="overflow-x:auto"><table style="margin-top:4px;min-width:470px;white-space:nowrap"><thead><tr><th>持有到</th><th>已回填</th><th>胜率</th>' +
+      '<th>平均收益</th><th>中位数</th><th>最好</th><th>最差</th></tr></thead><tbody>';
+    HORIZONS.forEach(function (n) {
+      var b = hbucket(rows, n);
+      h += '<tr><td><b>T+' + n + '</b></td>';
+      if (!b) {
+        h += '<td class="dim">0</td><td class="dim">—</td><td class="dim">—</td>' +
+          '<td class="dim">—</td><td class="dim">—</td><td class="dim">—</td></tr>';
+        return;
+      }
+      var cl = b.win >= 0.5 ? '#3fb950' : '#d9534f';
+      h += '<td>' + b.n + '</td><td style="color:' + cl + '"><b>' +
+        num(b.win * 100, 1) + '%</b></td>' +
+        '<td class="' + sgn(b.avg) + '"><b>' + pct(b.avg, true) + '%</b></td>' +
+        '<td class="' + sgn(b.median) + '">' + pct(b.median, true) + '%</td>' +
+        '<td class="up">' + pct(b.best, true) + '%</td>' +
+        '<td class="down">' + pct(b.worst, true) + '%</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    var rg = meanOf(rows, 'run_max_gain'), rd = minOf(rows, 'run_max_dd');
+    h += '<div class="dim" style="font-size:11px">T+1~T+5 区间：平均最高 ' +
+      (rg === null ? '—' : '<span class="up">+' + (rg * 100).toFixed(2) + '%</span>') +
+      '，最差浮亏 ' + (rd === null ? '—' : '<span class="down">' + (rd * 100).toFixed(2) + '%</span>') +
+      '</div>';
+    return h;
+  }
+
+  // 按名单日拆开：同一天的名单同涨同跌，只有分日看才知道哪一类行情有效
+  function dateTable(label, rows, color) {
+    var byDate = {};
+    rows.forEach(function (r) {
+      if (!r.date || hval(r, 1) === null) return;
+      (byDate[r.date] = byDate[r.date] || []).push(r);
+    });
+    var dates = Object.keys(byDate).sort().reverse();
+    if (!dates.length) return '';
+    var h = '<div style="margin-top:10px;font-size:11.5px">' +
+      '<b style="color:' + color + '">' + esc(label) + ' · 每个名单日的表现</b>' +
+      '<span class="dim">（单元格：平均收益 / 小字为胜率）</span></div>';
+    h += '<div style="overflow-x:auto"><table style="margin-top:4px;min-width:600px;white-space:nowrap"><thead><tr><th>名单日</th><th>只数</th>';
+    HORIZONS.forEach(function (n) { h += '<th>T+' + n + '</th>'; });
+    h += '<th>区间最高</th><th>区间最低</th><th>失效</th></tr></thead><tbody>';
+    dates.forEach(function (date) {
+      var list = byDate[date];
+      h += '<tr><td style="white-space:nowrap">' + esc(date) + '</td><td>' + list.length + '</td>';
+      HORIZONS.forEach(function (n) {
+        var b = hbucket(list, n);
+        if (!b) { h += '<td class="dim">—</td>'; return; }
+        h += '<td class="' + sgn(b.avg) + '">' + pct(b.avg, true) + '%' +
+          '<div class="dim" style="font-size:10px">胜' + Math.round(b.win * 100) + '%</div></td>';
+      });
+      var g = meanOf(list, 'run_max_gain'), d = minOf(list, 'run_max_dd');
+      h += '<td class="up">' + (g === null ? '—' : '+' + (g * 100).toFixed(2) + '%') + '</td>' +
+        '<td class="down">' + (d === null ? '—' : (d * 100).toFixed(2) + '%') + '</td>' +
+        '<td>' + list.filter(function (r) { return r.invalidated; }).length + '/' + list.length + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    return h;
   }
 
   // 回填明细：实盘 + 回测摆在一张表里，按日期串起来才看得出策略在什么行情下有效
@@ -276,13 +393,17 @@
 
     var h = '<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">';
     h += '<div class="dim" style="font-size:11px;line-height:1.9">' +
-      '<b>口径</b>：入选价 = 名单当日收盘价；收盘溢价 = T+1 收盘 / 入选价 - 1（≠ 次日开盘买入的收益）；' +
-      '开盘溢价 = T+1 开盘 / 入选价 - 1；最高/最低 = T+1 最高/最低 / 入选价 - 1；' +
-      '失效 = T+1 收盘跌破 MA20，或较入选价回落 ≥ 5%。</div>';
+      '<b>口径</b>：入选价 = 名单当日收盘价；T+N 收益 = T+N 收盘 / 入选价 - 1（以入选日收盘买入、持有到第 N 个交易日收盘，不含手续费）；' +
+      '开盘溢价 = T+1 开盘 / 入选价 - 1；涨停/失效只看 T+1（失效 = T+1 收盘跌破 MA20，或较入选价回落 ≥ 5%）；' +
+      '区间最高/最低 = T+1~T+5 走过的交易日里的最高/最低价 / 入选价 - 1。</div>';
     h += sampleLine('实盘台账', live, S.ledger.stats, '#3fb950');
+    h += horizonTable('实盘', live, '#3fb950');
+    h += dateTable('实盘', live, '#3fb950');
     if (bt.length) {
       h += sampleLine('回测台账（--backtest 补跑历史）', bt,
         (S.ledger.backtest || {}).stats, '#d29922');
+      h += horizonTable('回测', bt, '#d29922');
+      h += dateTable('回测', bt, '#d29922');
       var bp = (S.ledger.backtest || {}).paused || [];
       if (bp.length) {
         h += '<div class="dim" style="font-size:11px">回测给出的暂停/降权：' +
@@ -291,14 +412,19 @@
       }
     }
 
-    h += '<div style="overflow:auto;max-height:460px;margin-top:8px">';
-    h += '<table style="min-width:1310px;white-space:nowrap"><thead><tr>' +
+    h += '<div style="overflow:auto;max-height:460px;margin-top:10px">';
+    h += '<table style="min-width:1430px;white-space:nowrap"><thead><tr>' +
       '<th>来源</th><th>入选日</th><th>代码</th><th>名称</th><th>级别</th><th>总分</th><th>入选价</th>' +
       '<th>开盘%</th><th>收盘%</th><th>最高%</th><th>最低%</th><th>涨停</th><th>失效</th>' +
-      '<th>3日%</th><th>5日%</th><th>板块</th><th>命中公式</th></tr></thead><tbody>';
+      '<th>T+2</th><th>T+3</th><th>T+4</th><th>T+5</th><th>区间最高</th><th>区间最低</th>' +
+      '<th>板块</th><th>命中公式</th></tr></thead><tbody>';
     rows.forEach(function (item) {
       var r = item.r;
       var bg = item.src === 'bt' ? ' style="background:rgba(210,153,34,.06)"' : '';
+      var hc = function (n) {
+        var v = hval(r, n);
+        return '<td class="' + sgn(v) + '">' + (v === null ? '—' : pct(v, true)) + '</td>';
+      };
       h += '<tr' + bg + '><td class="dim">' + (item.src === 'bt' ? '回测' : '实盘') + '</td>' +
         '<td>' + esc(r.date) + '</td><td>' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
         '<td>' + esc(GRADE_CN[r.grade] || r.grade || '') + '</td><td>' + num(r.score, 1) + '</td>' +
@@ -308,8 +434,9 @@
         '<td class="' + sgn(r.max_gain) + '">' + pct(r.max_gain) + '</td>' +
         '<td class="' + sgn(r.max_dd) + '">' + pct(r.max_dd) + '</td>' +
         '<td>' + (r.limit_up ? '是' : '') + '</td><td>' + (r.invalidated ? '是' : '') + '</td>' +
-        '<td class="' + sgn(r.premium_3d) + '">' + pct(r.premium_3d) + '</td>' +
-        '<td class="' + sgn(r.premium_5d) + '">' + pct(r.premium_5d) + '</td>' +
+        hc(2) + hc(3) + hc(4) + hc(5) +
+        '<td class="' + sgn(r.run_max_gain) + '">' + pct(r.run_max_gain) + '</td>' +
+        '<td class="' + sgn(r.run_max_dd) + '">' + pct(r.run_max_dd) + '</td>' +
         '<td class="dim">' + esc(r.sector || '—') + '</td>' +
         '<td class="dim">' + esc((r.formulas || []).join('/')) + '</td></tr>';
     });

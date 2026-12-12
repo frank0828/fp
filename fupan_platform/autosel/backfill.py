@@ -43,6 +43,29 @@ def _calib_path():
 PRICE_COLS = ["code", "dt", "open", "high", "low", "close", "is_limit_up", "MA20"]
 
 
+def hkey(n):
+    """台账里的周期字段名：T+1 → premium_1d。"""
+    return "premium_%dd" % int(n)
+
+
+def _blank_horizons():
+    out = {}
+    for n in config.HORIZONS:
+        out[hkey(n)] = None
+    out["fill_days"] = 0          # 已经回填到第几个交易日（0~5）
+    out["run_max_gain"] = None    # T+1~T+5 区间最高价 / 入选价 - 1
+    out["run_max_dd"] = None      # T+1~T+5 区间最低价 / 入选价 - 1
+    return out
+
+
+def premium_of(record, n):
+    """取第 n 个交易日的收盘溢价；T+1 兼容老字段 close_premium。"""
+    value = record.get(hkey(n))
+    if value is None and int(n) == 1:
+        value = record.get("close_premium")
+    return value
+
+
 def _num(value):
     if value is None:
         return None
@@ -117,6 +140,7 @@ def record_picks(picks, state, trade_date):
             "premium_3d": None,
             "premium_5d": None,
             "filled_at": None,
+            **_blank_horizons(),
         })
         seen.add(key)
         added += 1
@@ -135,62 +159,131 @@ def _price_table(dates):
     return table
 
 
+def _calendar():
+    """交易日历 + 日期→序号。
+
+    `panel.next_days` 每次都要重新解析一遍 `_meta.json`，逐票逐周期调用会变成
+    几万次文件读，所以整个回填过程只取一次日历，用下标推算目标交易日。
+    """
+    days = panel.trading_days()
+    return days, {str(d): i for i, d in enumerate(days)}
+
+
+def _todo_horizons(record, trade_date, cal=None):
+    """还缺且数据可能已到的周期：[(n, 交易日, 字段名)]。
+
+    老实现把 status=done 当成结案，于是 T+1 一填完就再也不会补 T+2~T+5，
+    台账里 premium_3d/5d 长期是 null。这里改为「按字段缺多少补多少」，
+    幂等且能自动补历史，直到 T+1~T+5 全部齐或数据确实缺失（停牌）。
+    """
+    day = record.get("date") or ""
+    if not day or day >= trade_date:
+        return []
+    days, index = cal or _calendar()
+    base = index.get(panel.norm_date(day))
+    if base is None:
+        return []
+    todo = []
+    for n in config.HORIZONS:
+        key = hkey(n)
+        if record.get(key) is not None:
+            continue
+        pos = base + int(n)
+        if pos >= len(days):
+            continue
+        target = days[pos]
+        if target and target <= trade_date:
+            todo.append((n, target, key))
+    return todo
+
+
 def fill_pending(trade_date):
-    """回填所有早于 trade_date 的待补记录；返回统计数据。"""
+    """把 T+1~T+5 表现逐日补进台账；返回本次回填情况。"""
     records = read_ledger()
-    pending = [r for r in records
-               if r.get("status") != "done" and (r.get("date") or "") < trade_date]
-    if not pending:
-        return {"filled": 0, "pending": 0, "changed": False}
+    cal = _calendar()
+    plans = []
+    for record in records:
+        todo = _todo_horizons(record, trade_date, cal)
+        if todo:
+            plans.append((record, todo))
+    if not plans:
+        waiting = sum(1 for r in records if premium_of(r, max(config.HORIZONS)) is None)
+        return {"filled": 0, "pending": waiting, "cells": 0, "changed": False}
 
     needed = {}
-    for record in pending:
-        for offset in (1, 3, 5):
-            day = panel.next_days(record["date"], offset)
-            if day and day <= trade_date:
-                needed.setdefault(day, set()).add(record["code"])
+    for record, todo in plans:
+        for _n, day, _key in todo:
+            needed.setdefault(day, set()).add(record["code"])
     table = _price_table(needed.keys())
 
-    filled = 0
-    for record in pending:
+    filled = 0      # 本次有新数据落地的条数
+    cells = 0       # 新填入的(票×周期)单元格数
+    pending = 0     # 仍在等 T+5 数据落地的条数
+    max_h = max(config.HORIZONS)
+    for record, todo in plans:
         code = record["code"]
         entry = _num(record.get("entry_close"))
         if entry in (None, 0):
             record["status"] = "invalid"
             continue
-        d1 = panel.next_days(record["date"], 1)
-        row1 = table.get((d1, code)) if d1 else None
-        if row1:
-            record["open_premium"] = _num((_num(row1.get("open")) or 0) / entry - 1)
-            record["close_premium"] = _num((_num(row1.get("close")) or 0) / entry - 1)
-            record["max_gain"] = _num((_num(row1.get("high")) or 0) / entry - 1)
-            record["max_dd"] = _num((_num(row1.get("low")) or 0) / entry - 1)
-            record["limit_up"] = bool(row1.get("is_limit_up"))
-            ma20 = _num(row1.get("MA20"))
-            close1 = _num(row1.get("close")) or 0
-            record["invalidated"] = bool(close1 < entry * config.INVALIDATE_DROP
-                                        or (ma20 is not None and close1 < ma20))
-            filled += 1
-        for offset, key in ((3, "premium_3d"), (5, "premium_5d")):
-            day = panel.next_days(record["date"], offset)
-            row = table.get((day, code)) if day else None
-            if row:
-                record[key] = _num((_num(row.get("close")) or 0) / entry - 1)
-        if record.get("close_premium") is not None:
+
+        before = sum(1 for n in config.HORIZONS if record.get(hkey(n)) is not None)
+        run_hi = _num(record.get("run_max_gain"))
+        run_lo = _num(record.get("run_max_dd"))
+        for n, day, key in todo:
+            row = table.get((day, code))
+            if not row:
+                continue
+            close = _num(row.get("close"))
+            if close is not None:
+                record[key] = _num(close / entry - 1)
+                cells += 1
+                if int(n) == 1:
+                    record["close_premium"] = record[key]
+            if int(n) == 1:
+                record["open_premium"] = _num((_num(row.get("open")) or 0) / entry - 1)
+                record["max_gain"] = _num((_num(row.get("high")) or 0) / entry - 1)
+                record["max_dd"] = _num((_num(row.get("low")) or 0) / entry - 1)
+                record["limit_up"] = bool(row.get("is_limit_up"))
+                ma20 = _num(row.get("MA20"))
+                if close is not None:
+                    record["invalidated"] = bool(close < entry * config.INVALIDATE_DROP
+                                                or (ma20 is not None and close < ma20))
+            # 区间极值：T+1~T+5 走过的每一天都算进去
+            high = _num(row.get("high"))
+            low = _num(row.get("low"))
+            if high is not None:
+                gain = _num(high / entry - 1)
+                run_hi = gain if run_hi is None else max(run_hi, gain)
+            if low is not None:
+                draw = _num(low / entry - 1)
+                run_lo = draw if run_lo is None else min(run_lo, draw)
+
+        record["run_max_gain"] = run_hi
+        record["run_max_dd"] = run_lo
+        got = sum(1 for n in config.HORIZONS if record.get(hkey(n)) is not None)
+        record["fill_days"] = got
+        base = cal[1].get(panel.norm_date(record["date"]))
+        last_day = cal[0][base + max_h] if base is not None and base + max_h < len(cal[0]) else None
+        if got >= len(config.HORIZONS):
             record["status"] = "done"
-            record["filled_at"] = datetime.now().isoformat(timespec="seconds")
+        elif last_day and last_day <= trade_date:
+            record["status"] = "partial"   # 窗口已走完但数据缺失（停牌/退市）
         else:
-            # T+1 还没出来（当日刚选完就是这种情况），下次运行继续补
             record["status"] = "pending"
+            pending += 1
+        if got > before:
+            filled += 1
+        record["filled_at"] = datetime.now().isoformat(timespec="seconds")
 
     write_ledger(records)
-    return {"filled": filled, "pending": len(pending) - filled, "changed": True}
+    return {"filled": filled, "pending": pending, "cells": cells, "changed": True}
 
 
 def _agg(rows):
     if not rows:
         return None
-    premiums = [r["close_premium"] for r in rows if r.get("close_premium") is not None]
+    premiums = [premium_of(r, 1) for r in rows if premium_of(r, 1) is not None]
     if not premiums:
         return None
     wins = sum(1 for value in premiums if value > 0)
@@ -213,8 +306,58 @@ def _window(rows, window):
     return [r for r in rows if r["date"] in keep]
 
 
+def _bucket(values):
+    """一组溢价 → 胜率/均值/中位数/最好/最差。"""
+    clean = [float(v) for v in values if v is not None]
+    if not clean:
+        return None
+    ordered = sorted(clean)
+    mid = len(ordered) // 2
+    median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    return {
+        "n": len(clean),
+        "win_rate": round(sum(1 for v in clean if v > 0) / len(clean), 3),
+        "avg": round(sum(clean) / len(clean), 4),
+        "median": round(median, 4),
+        "best": round(ordered[-1], 4),
+        "worst": round(ordered[0], 4),
+    }
+
+
+def horizon_stats(records):
+    """T+1~T+5 各周期胜率/收益，以及按名单日拆开的表现。"""
+    done = [r for r in records if premium_of(r, 1) is not None]
+    if not done:
+        return None
+    horizons = {str(n): _bucket([premium_of(r, n) for r in done]) for n in config.HORIZONS}
+    gains = [r.get("run_max_gain") for r in done if r.get("run_max_gain") is not None]
+    draws = [r.get("run_max_dd") for r in done if r.get("run_max_dd") is not None]
+    by_date = []
+    for date in sorted({r["date"] for r in done}):
+        rows = [r for r in done if r["date"] == date]
+        day_gains = [r.get("run_max_gain") for r in rows if r.get("run_max_gain") is not None]
+        day_draws = [r.get("run_max_dd") for r in rows if r.get("run_max_dd") is not None]
+        by_date.append({
+            "date": date,
+            "n": len(rows),
+            "horizons": {str(n): _bucket([premium_of(r, n) for r in rows])
+                         for n in config.HORIZONS},
+            "run_max_gain": round(sum(day_gains) / len(day_gains), 4) if day_gains else None,
+            "run_max_dd": round(min(day_draws), 4) if day_draws else None,
+            "invalidate_rate": round(sum(1 for r in rows if r.get("invalidated")) / len(rows), 3),
+        })
+    return {
+        "n": len(done),
+        "days": len({r["date"] for r in done}),
+        "horizons": horizons,
+        "run_max_gain": round(sum(gains) / len(gains), 4) if gains else None,
+        "run_max_dd": round(min(draws), 4) if draws else None,
+        "by_date": by_date,
+    }
+
+
 def statistics(records):
-    done = [r for r in records if r.get("close_premium") is not None]
+    done = [r for r in records if premium_of(r, 1) is not None]
     if not done:
         return {"overall": None, "by_formula": {}, "by_state": {}, "sample": 0}
 
@@ -239,6 +382,7 @@ def statistics(records):
         "overall_w20": _agg(_window(done, config.DEGRADE_WINDOW)),
         "by_formula": detail,
         "by_state": {key: _agg(rows) for key, rows in by_state.items()},
+        "horizons": horizon_stats(done),
         "sample": len(done),
     }
 
