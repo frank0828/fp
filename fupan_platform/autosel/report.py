@@ -249,6 +249,7 @@ def render_html(payload):
             _esc(json.dumps(universe.get("soft_excluded") or {}, ensure_ascii=False))),
         "<div class='card'><h2>推荐名单（次日可交易）</h2>%s</div>" % (
             _picks_table(picks, "本次为空 —— 这是合法结果，不是故障。")),
+        "<div class='card'><h2>公式共振清单</h2>%s</div>" % _resonance_card(payload),
         "<div class='card'><h2>观察池</h2>"
         "<p class='sub'>较上一交易日 新增：%s ｜ 移出：%s</p>%s</div>" % (
             added, removed, _picks_table(watch[:30], "观察池为空")),
@@ -263,6 +264,149 @@ def render_html(payload):
         "</body></html>",
     ]
     return "".join(parts)
+
+
+# ---------------- 公式共振清单 ----------------
+# 推荐名单里公式为「主信号 · 防过热+加速」「五项共振选股」的票单独出一份清单，
+# 这两个公式与「策略选股」页（jrsds_xuangu/index.html 的 PRESETS）逐条同源：
+# 同一套条件、同一份快照字段，两边命中结果天然一致，清单只是把名单按公式拆开看。
+
+RESONANCE_TITLES = (
+    ("both", "双公式共振（两个都命中）"),
+    ("main", "仅主信号 · 防过热+加速"),
+    ("five", "仅五项共振选股"),
+)
+
+MD_HEADER = ["代码", "名称", "级别", "总分", "收盘", "涨跌%", "换手%",
+             "额(亿)", "主板块", "五维", "失效条件"]
+
+
+def resonance_groups(payload):
+    """把推荐名单按公式命中情况拆成三组：双共振 / 仅主信号 / 仅五项共振。
+
+    只读 payload["picks"] 里已经写好的 formulas，不重算条件 —— 名单本身已过
+    洗池、板块前置与打分约束，重算会和出单口径打架。
+    """
+    groups = {"both": [], "main": [], "five": []}
+    main_name, five_name = config.RESONANCE_NAMES
+    for item in payload.get("picks") or []:
+        names = set(item.get("formulas") or [])
+        has_main = main_name in names
+        has_five = five_name in names
+        if has_main and has_five:
+            groups["both"].append(item)
+        elif has_main:
+            groups["main"].append(item)
+        elif has_five:
+            groups["five"].append(item)
+    return groups
+
+
+def _md_cell(value):
+    text = "" if value is None else str(value)
+    return text.replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _md_row(item):
+    dims = item.get("dims") or {}
+    five = "趋%s/量%s/位%s/板%s/挤%s" % (
+        dims.get("trend"), dims.get("volume"), dims.get("position"),
+        dims.get("sector"), dims.get("crowd"))
+    cells = [
+        item.get("code"), item.get("name"),
+        GRADE_CN.get(item.get("grade"), item.get("grade")),
+        item.get("score"), item.get("close"), item.get("pct_chg"),
+        item.get("turnover_rate"), item.get("amount_yi"),
+        item.get("sector") or "", five, item.get("invalidate_if") or "",
+    ]
+    return "| " + " | ".join(_md_cell(c) for c in cells) + " |"
+
+
+def resonance_markdown(payload):
+    """生成人读的共振清单（Markdown）。"""
+    groups = resonance_groups(payload)
+    total = sum(len(rows) for rows in groups.values())
+    picks = payload.get("picks") or []
+    state = payload.get("state") or {}
+    route = payload.get("route") or []
+    main_name, five_name = config.RESONANCE_NAMES
+
+    lines = [
+        "# 公式共振清单 · %s" % (payload.get("trade_date") or "—"),
+        "",
+        "> 口径：从「每日自动选股」当日推荐名单（%d 只）里，挑出命中「%s」和/或「%s」的股票。"
+        % (len(picks), main_name, five_name),
+        "> 这两个公式与「策略选股」页（`/xuangu/`）的预设公式是同一套条件，命中口径完全一致。",
+        "> 它们只在**进攻期**路由里运行；非进攻期本清单为空属正常，不代表选股出问题。",
+        "",
+        "情绪温度 %s ｜ %s ｜ 置信度 %s ｜ 本次路由公式 %s" % (
+            state.get("score") or "—", state.get("state_cn") or "—",
+            state.get("confidence") or "—", " / ".join(route) or "—"),
+        "",
+    ]
+    # 非进攻期这两个公式根本不跑，先说清楚，免得空清单被当成选股出故障
+    if not any(name in route for name in config.RESONANCE_NAMES):
+        lines.append("> ⚠ 本次路由公式不含「%s」「%s」（非进攻期），清单为空属正常。"
+                     % (main_name, five_name))
+        lines.append("")
+    lines.extend([
+        "**名单 %d 只 → 命中这两个公式 %d 只**：" % (len(picks), total),
+        "",
+        "| 分组 | 只数 |",
+        "|---|---|",
+    ])
+    for key, title in RESONANCE_TITLES:
+        lines.append("| %s | %d |" % (title, len(groups[key])))
+    lines.append("")
+
+    for index, (key, title) in enumerate(RESONANCE_TITLES, 1):
+        rows = groups[key]
+        lines.append("## %d. %s · %d 只" % (index, title, len(rows)))
+        lines.append("")
+        if not rows:
+            lines.append("（无）")
+            lines.append("")
+            continue
+        lines.append("| " + " | ".join(MD_HEADER) + " |")
+        lines.append("|" + "---|" * len(MD_HEADER))
+        for item in rows:
+            lines.append(_md_row(item))
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def _resonance_card(payload):
+    """latest.html 里的共振清单卡片（与 resonance/*.md 同一份口径）。"""
+    groups = resonance_groups(payload)
+    total = sum(len(rows) for rows in groups.values())
+    route = payload.get("route") or []
+    main_name, five_name = config.RESONANCE_NAMES
+    parts = [
+        "<p class='sub'>推荐名单 %d 只 → 命中「%s」和/或「%s」 %d 只 ｜ "
+        "双公式 %d、仅主信号 %d、仅五项共振 %d</p>" % (
+            len(payload.get("picks") or []), _esc(main_name), _esc(five_name), total,
+            len(groups["both"]), len(groups["main"]), len(groups["five"])),
+    ]
+    if not any(name in route for name in config.RESONANCE_NAMES):
+        parts.append("<div class='empty'>本次路由公式不含这两个公式（非进攻期），清单为空属正常。</div>")
+        return "".join(parts)
+    for key, title in RESONANCE_TITLES:
+        parts.append("<h3 style='font-size:13px;color:#cfd5e4;margin:14px 0 6px'>%s · %d 只</h3>"
+                     % (_esc(title), len(groups[key])))
+        parts.append(_picks_table(groups[key], "无"))
+    return "".join(parts)
+
+
+def write_resonance(payload):
+    """单独落一份共振清单：latest.md 覆盖写，另按交易日留档一份。"""
+    text = resonance_markdown(payload)
+    config.RESONANCE_DIR.mkdir(parents=True, exist_ok=True)
+    latest = config.RESONANCE_DIR / "latest.md"
+    _write_atomic(latest, text)
+    day = config.RESONANCE_DIR / ("%s.md" % (payload.get("trade_date") or "unknown"))
+    _write_atomic(day, text)
+    return {"resonance_md": str(latest), "day_resonance_md": str(day)}
 
 
 def append_state_history(state):
@@ -299,4 +443,6 @@ def save(payload, backtest=False):
         _write_atomic(paths["latest_html"], html)
         if payload.get("state"):
             append_state_history(payload["state"])
+        # 共振清单跟实盘走；回测不写，避免 latest.md 显示一个历史日期
+        paths.update(write_resonance(payload))
     return {key: str(value) for key, value in paths.items()}

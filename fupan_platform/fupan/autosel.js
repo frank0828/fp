@@ -141,6 +141,58 @@
     return h + '</div>';
   }
 
+  // 公式共振清单：推荐名单里命中「主信号 · 防过热+加速」/「五项共振选股」的票单独拎出来。
+  // 这两个公式与「策略选股」页（/xuangu/ 的 PRESETS）是同一套条件，命中口径一致。
+  var RESONANCE_NAMES = ['主信号 · 防过热+加速', '五项共振选股'];
+
+  function resonanceGroups(d) {
+    var g = { both: [], main: [], five: [] };
+    (d.picks || []).forEach(function (it) {
+      var f = it.formulas || [];
+      var a = f.indexOf(RESONANCE_NAMES[0]) >= 0;
+      var b = f.indexOf(RESONANCE_NAMES[1]) >= 0;
+      if (a && b) g.both.push(it);
+      else if (a) g.main.push(it);
+      else if (b) g.five.push(it);
+    });
+    return g;
+  }
+
+  function resonanceCard(d) {
+    var picks = d.picks || [];
+    var g = resonanceGroups(d);
+    var total = g.both.length + g.main.length + g.five.length;
+    var route = d.route || [];
+    var on = route.indexOf(RESONANCE_NAMES[0]) >= 0 || route.indexOf(RESONANCE_NAMES[1]) >= 0;
+
+    var h = '<div class="card"><h3>公式共振清单<em>' + total + ' 只</em></h3>';
+    h += '<div class="dim">口径：从当日推荐名单（' + picks.length + ' 只）里挑出命中「' +
+      esc(RESONANCE_NAMES[0]) + '」和/或「' + esc(RESONANCE_NAMES[1]) +
+      '」的票。这两个公式与「策略选股」页（/xuangu/）的预设公式同源，两边命中结果天然一致。</div>';
+
+    if (!on) {
+      h += '<div class="dim" style="margin-top:6px">本次路由公式为 <b>' +
+        esc(route.join(' / ') || '—') + '</b>，不包含这两个公式 —— 它们只在<b>进攻期</b>运行，' +
+        '所以今天没有共振清单，属正常。</div></div>';
+      return h;
+    }
+    if (!total) {
+      h += '<div class="empty">本次名单里没有命中这两个公式的票。</div></div>';
+      return h;
+    }
+
+    h += '<div class="dim" style="margin-top:6px">双公式共振 <b>' + g.both.length +
+      '</b> 只 ｜ 仅主信号 <b>' + g.main.length + '</b> 只 ｜ 仅五项共振 <b>' +
+      g.five.length + '</b> 只</div>';
+    h += '<div style="margin-top:12px"><b>① 双公式共振（两个都命中）</b></div>' +
+      pickTable(g.both, '无');
+    h += '<div style="margin-top:14px"><b>② 仅主信号 · 防过热+加速</b></div>' +
+      pickTable(g.main, '无');
+    h += '<div style="margin-top:14px"><b>③ 仅五项共振选股</b></div>' +
+      pickTable(g.five, '无');
+    return h + '</div>';
+  }
+
   function backfillCard(d) {
     var b = d.backfill || {};
     var cal = d.calibration || {};
@@ -295,6 +347,8 @@
       '<div class="dim" style="margin-bottom:6px">' + esc(d.status_text || '') +
       (d.reason ? '：' + esc(d.reason) : '') + '</div>' +
       pickTable(picks, '本次为空 —— 这是合法结果，不是故障。') + '</div>';
+
+    h += resonanceCard(d);
 
     var watch = d.watch || [];
     h += '<div class="card"><h3>观察池<em>' + watch.length + ' 只（全部）</em></h3>' +

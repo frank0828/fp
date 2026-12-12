@@ -22,6 +22,8 @@ fupan_platform/jrsds_xuangu/results/
 fupan_platform/autosel_results/latest.*
 fupan_platform/autosel_results/history/
 fupan_platform/autosel_results/history_backtest/
+# 公式共振清单（主信号·防过热+加速 / 五项共振选股），每次重算覆盖
+fupan_platform/autosel_results/resonance/
 # 本地临时截图
 screenshot_*.png
 fupan_platform/fupan/_daily_job.json

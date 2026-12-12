@@ -86,3 +86,8 @@ LEDGER_KEEP_DAYS = 400      # 台账保留天数
 LEDGER_BACKTEST = RESULTS_DIR / "ledger_backtest.jsonl"
 CALIB_BACKTEST = RESULTS_DIR / "calibration_backtest.json"
 HISTORY_BACKTEST_DIR = RESULTS_DIR / "history_backtest"
+
+# 公式共振清单：推荐名单里命中「主信号·防过热+加速」/「五项共振选股」的票单独落一份，
+# 与「策略选股」页（/xuangu/ 的 PRESETS）同源，方便两边对账。
+RESONANCE_DIR = RESULTS_DIR / "resonance"
+RESONANCE_NAMES = ("主信号 · 防过热+加速", "五项共振选股")

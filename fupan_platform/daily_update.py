@@ -627,8 +627,12 @@ def run_autosel(root, trade_date, status):
     try:
         logging.info("开始自动选股：%s", trade_date or "面板最新交易日")
         from autosel import run as autosel_run
+        from autosel.report import resonance_groups
         result = autosel_run(trade_date)
         state = result.get("state") or {}
+        # 公式共振清单：「主信号 · 防过热+加速」/「五项共振选股」与策略选股页同源，
+        # 单独落一份 markdown，每日更新完直接打开就能看
+        resonance = resonance_groups(result)
         status["autosel"] = {
             "status": result.get("status"),
             "trade_date": result.get("trade_date"),
@@ -637,12 +641,17 @@ def run_autosel(root, trade_date, status):
             "confidence": state.get("confidence"),
             "picks": len(result.get("picks") or []),
             "watch": len(result.get("watch") or []),
+            "resonance": {key: len(rows) for key, rows in resonance.items()},
             "reason": result.get("reason") or result.get("error"),
             "report": (result.get("paths") or {}).get("latest_html"),
+            "resonance_md": (result.get("paths") or {}).get("resonance_md"),
         }
         logging.info("自动选股完成：%s（%s / %s 分），推荐 %d 只，观察池 %d 只",
                      result.get("status"), state.get("state_cn"), state.get("score"),
                      status["autosel"]["picks"], status["autosel"]["watch"])
+        logging.info("公式共振清单：双公式 %d 只、仅主信号 %d 只、仅五项共振 %d 只 → %s",
+                     len(resonance["both"]), len(resonance["main"]),
+                     len(resonance["five"]), status["autosel"].get("resonance_md"))
         return result
     except Exception as exc:  # noqa: BLE001
         logging.warning("自动选股失败（不影响本轮数据更新）：%s", exc)

@@ -5,6 +5,10 @@ import json
 import sys
 
 from .runner import run
+from .report import resonance_groups
+
+# 打印时给每只票标上共振归属：双=两个预设公式都中，主=仅主信号，五=仅五项共振
+RESONANCE_TAGS = (("both", "[双]"), ("main", "[主]"), ("five", "[五]"))
 
 
 def main(argv=None):
@@ -32,13 +36,18 @@ def main(argv=None):
               % (state.get("score"), state.get("state_cn"),
                  state.get("confidence"), state.get("direction_3d")))
     picks = payload.get("picks") or []
+    groups = resonance_groups(payload)
+    tags = {}
+    for key, tag in RESONANCE_TAGS:
+        for item in groups[key]:
+            tags[item.get("code")] = tag
     if picks:
         print("-" * 76)
         for item in picks:
-            print("%s %s %-6s 总分%s 收盘%s 板块%s ｜ %s"
-                  % (item.get("grade"), item.get("code"), item.get("name"), item.get("score"),
-                     item.get("close"), item.get("sector") or "-",
-                     "/".join(item.get("formulas") or [])))
+            print("%-4s %s %s %-6s 总分%s 收盘%s 板块%s ｜ %s"
+                  % (tags.get(item.get("code"), "—"), item.get("grade"), item.get("code"),
+                     item.get("name"), item.get("score"), item.get("close"),
+                     item.get("sector") or "-", "/".join(item.get("formulas") or [])))
     else:
         print("可选名单为空：%s" % (payload.get("reason") or payload.get("error") or "无符合条件标的"))
     watch = payload.get("watch") or []
@@ -51,6 +60,11 @@ def main(argv=None):
     if payload.get("paths"):
         paths = payload["paths"]
         print("输出：%s" % (paths.get("latest_html") or paths.get("day_html")))
+        if paths.get("resonance_md"):
+            total = sum(len(rows) for rows in groups.values())
+            print("共振清单：双公式 %d 只、仅主信号 %d 只、仅五项共振 %d 只（合计 %d）→ %s"
+                  % (len(groups["both"]), len(groups["main"]), len(groups["five"]),
+                     total, paths["resonance_md"]))
     return 0 if status in ("ok", "no_candidate", "skipped") else 1
 
 
