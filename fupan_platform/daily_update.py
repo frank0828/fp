@@ -660,6 +660,33 @@ def run_autosel(root, trade_date, status):
         return None
 
 
+def refresh_yinyangpu(status):
+    """重算阴阳谱，把结果刷到当前日线的最新交易日。
+
+    阴阳谱是落盘快照（数据目录/yinyangpu_results/latest.json），不随日线更新自动刷新，
+    以前只能在页面上手动点「计算阴阳谱」，导致“当前读数”长期停在旧交易日。
+    这里在日更末尾显式重算一次；失败只告警，页面仍可手动计算。
+    """
+    try:
+        from pyapi.services import yinyangpu
+        data = yinyangpu.compute_sync(yinyangpu.disk_window())
+        status["yinyangpu"] = {
+            "window": data.get("window"),
+            "data_date": data.get("data_date"),
+            "stock_count": data.get("stock_count"),
+            "date_count": data.get("date_count"),
+            "elapsed_seconds": data.get("elapsed_seconds"),
+        }
+        logging.info("阴阳谱刷新完成：窗口 %s 日、读数 %s、%s 只、%s 个交易日、耗时 %ss",
+                     data.get("window"), data.get("data_date"), data.get("stock_count"),
+                     data.get("date_count"), data.get("elapsed_seconds"))
+        return data
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("阴阳谱刷新失败（可在页面手动计算阴阳谱）：%s", exc)
+        status["yinyangpu"] = {"error": str(exc)}
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lookback-days", type=int, default=10)
@@ -695,6 +722,8 @@ def main():
                 status["mode"] = "resume-build"
                 logging.info("跳过行情抓取、成分股与导出，直接用本地数据重算构建产物")
                 finish_build(root, args.years, args.limit, status)
+                # 产物重算后目录里已经是新数据，阴阳谱跟着刷到最新交易日
+                refresh_yinyangpu(status)
                 # 重算产物后目录里已经是新数据，自动选股跟着重跑一次
                 if args.skip_autosel:
                     status["autosel"] = {"status": "skipped"}
@@ -748,6 +777,8 @@ def main():
 
             logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")
             finish_build(root, args.years, args.limit, status)
+            # 阴阳谱随日更刷新（以前只能手动点「计算」，读数会停在旧交易日）
+            refresh_yinyangpu(status)
             # 板块热度的资金流快照：失败只告警，前端会沿用旧快照，不影响本轮主流程
             try:
                 from fetch_moneyflow_tushare import refresh_moneyflow

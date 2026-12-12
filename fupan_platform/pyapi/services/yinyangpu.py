@@ -45,7 +45,8 @@ CACHE_MAX = 6
 
 def meta():
     return {'ok': True, 'windows': WINDOWS, 'default_window': DEFAULT_WINDOW,
-            'universe': UNIVERSE, 'adjust': ADJUST, 'approx': True, 'note': NOTE}
+            'universe': UNIVERSE, 'adjust': ADJUST, 'approx': True, 'note': NOTE,
+            'latest_date': latest_data_date_cached()}
 
 
 def _compute_one(code, name, csv_path, window):
@@ -156,6 +157,22 @@ def latest_data_date():
     return best
 
 
+# 接口层用的带 TTL 的新鲜度判据：/meta、/results 会被反复请求，
+# 每次都全量扫 5000+ 文件尾部没有必要，60 秒内的值足够判断结果是否落后。
+_LATEST_TTL = 60.0
+_latest_memo = {'ts': 0.0, 'value': None}
+
+
+def latest_data_date_cached(ttl=_LATEST_TTL):
+    now = time.time()
+    if _latest_memo['value'] is not None and now - _latest_memo['ts'] < ttl:
+        return _latest_memo['value']
+    value = latest_data_date()
+    _latest_memo['value'] = value
+    _latest_memo['ts'] = now
+    return value
+
+
 def _load_disk():
     path = os.path.join(RESULT_ROOT, 'latest.json')
     if not os.path.exists(path):
@@ -257,6 +274,9 @@ def _run(window, state):
         return cached
     payload_out = _compute(window, state)
     state['results'] = payload_out
+    # 刚算完的结果就是当前最新，顺手刷新 TTL 缓存，避免紧接着的 /results 又扫一遍文件
+    _latest_memo['value'] = payload_out.get('data_date') or None
+    _latest_memo['ts'] = time.time()
     with _lock:
         _CACHE[window] = payload_out
         while len(_CACHE) > CACHE_MAX:
@@ -324,4 +344,9 @@ def results():
         data = _load_disk()
     if not data:
         raise FileNotFoundError('暂无结果，请先计算阴阳谱')
-    return {'ok': True, **data}
+    # 结果可能是很久以前算的（磁盘快照不随日线更新自动刷新）：
+    # 一并返回底层日线最新日期与落后标记，前端据此自动重算，避免长期显示旧交易日。
+    latest = latest_data_date_cached()
+    data_date = str(data.get('data_date') or '')
+    return {'ok': True, **data, 'latest_date': latest,
+            'stale': bool(latest and data_date and data_date < latest)}

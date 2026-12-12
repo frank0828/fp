@@ -179,6 +179,12 @@
       s.forEach(function (x) { yszN += x.ysz; jszN += x.jsz; });
       h += '<div class="card" style="margin-bottom:10px"><h3>当前读数 <em>' + esc(d.data_date || '') +
         ' · 窗口 ' + d.window + ' 日 · ' + d.stock_count + ' 只 · 耗时 ' + (d.elapsed_seconds || 0) + 's</em></h3>';
+      if (d.stale) {
+        // 磁盘快照不随日线更新自动刷新：明确告知落后，而不是让用户以为行情只到这一天
+        h += '<div class="dim" style="margin:-2px 0 8px;color:#d9534f">⚠ 底层日线已到 <b>' +
+          esc(d.latest_date || '-') + '</b>，上面是 <b>' + esc(d.data_date || '-') +
+          '</b> 的旧快照（落后 ' + staleGap(s, d) + ' 个交易日），已自动重算，也可点「计算阴阳谱」</div>';
+      }
       h += '<div class="kv">' +
         '<div>阳谱 yap(多方)<b class="up">' + num(last.yap) + '%</b></div>' +
         '<div>阴谱 yip(空方)<b class="down">' + num(last.yip) + '%</b></div>' +
@@ -955,7 +961,30 @@
       }
       S.err = null; S.data = d; S.hover = -1; S.view = null; S.smoothCache = null;
       render();
+      autoRefreshIfStale(d);
     });
+  }
+
+  // 结果落后于底层日线（日更后没重算过）时，打开页面自动追平一次；只试一次，避免失败后死循环
+  function autoRefreshIfStale(d) {
+    if (!d || !d.stale) { S.autoTried = false; return; }
+    if (S.autoTried) return;
+    S.autoTried = true;
+    if (d.window) {
+      S.window = d.window;
+      var sel = document.getElementById('yy-window');
+      if (sel && sel.value !== String(d.window)) sel.value = String(d.window);
+    }
+    start();
+  }
+
+  // 落后的交易日数：按自然日差折算，仅用于提示，不参与计算
+  function staleGap(series, d) {
+    var n = (series || []).length;
+    if (!d || !d.data_date || !d.latest_date || !n) return 0;
+    var a = Date.parse(d.data_date), b = Date.parse(d.latest_date);
+    if (isNaN(a) || isNaN(b) || b <= a) return 0;
+    return Math.max(1, Math.round((b - a) / 86400000 * 5 / 7));
   }
 
   function restore() {
