@@ -59,6 +59,9 @@ function loadSectors() {
   const body = src.slice(src.indexOf('{'), src.lastIndexOf('}') + 1);
   const parsed = JSON.parse(body);
   if (!parsed || !Array.isArray(parsed.items) || !parsed.items.length) throw new Error('sectors.js 结构不完整或为空');
+  // 自选股的板块索引跟着板块产物一起失效重建
+  BLOCK_OF = null;
+  BLOCK_META = null;
   SECTORS = parsed;
   console.log('sectors loaded: ' + SECTORS.items.length + ' @ ' + SECTORS.date);
   } catch (e) {
@@ -807,6 +810,83 @@ function findMinuteFile(period, code) {
   return hit ? path.join(dir, hit) : '';
 }
 
+// ---------- 自选股：按代码切片本地快照（指标 + 所属板块 + 自动选股命中）----------
+// 自选清单只存在浏览器 localStorage，这里把这几只股票相关的本地产物拼成小包返回，
+// 免得前端为了几行数据去下载 14MB 的 snapshot.js 和 3MB 的 block_members.json。
+const WATCH_FIELDS = [
+  'close', 'pre_close', 'pct_chg', 'amount', 'volume_ratio', 'turnover_rate',
+  'turnover_rate_f', 'amt_ratio_20', 'pe_ttm', 'pb', 'total_mv', 'circ_mv',
+  'MA5', 'MA10', 'MA20', 'MA60', 'DIF', 'DEA', 'MACD', 'K', 'D', 'J',
+  'pos20', 'pos60', 'dev_ma20', 'chg5', 'chg20', 'five_score',
+  'gs_zone', 'radar_bull', 'trend_pos', 'is_limit_up', 'is_limit_down',
+  'sig_macd_gold', 'sig_macd_dead', 'sig_kdj_gold', 'sig_kdj_dead',
+  'sig_ma_bull', 'sig_vol_surge', 'sig_high20', 'sig_low20',
+  'sig_break_ma20', 'sig_break_ma60', 'sig_rsi_overbought', 'sig_rsi_oversold',
+];
+
+let BLOCK_OF = null;   // code → [板块名]
+let BLOCK_META = null; // 板块名 → {pct,chg5,chg20,pos20,kind}
+let AUTOSEL_HIT = { at: 0, cache: null };
+
+function buildBlockIndex() {
+  if (BLOCK_OF && BLOCK_META) return;
+  const of = {};
+  const meta = {};
+  const blocks = (MEMBERS && MEMBERS.blocks) || {};
+  Object.keys(blocks).forEach((name) => {
+    const rows = blocks[name] || [];
+    for (let i = 0; i < rows.length; i++) {
+      const c = String(rows[i]);
+      if (!of[c]) of[c] = [];
+      of[c].push(name);
+    }
+  });
+  ((SECTORS && SECTORS.items) || []).forEach((s) => {
+    if (s && s.name) meta[s.name] = { pct: s.pct, chg5: s.chg5, chg20: s.chg20, pos20: s.pos20, kind: s.kind };
+  });
+  BLOCK_OF = of;
+  BLOCK_META = meta;
+}
+
+// 当日自动选股命中（picks 优先于 watch），按文件 mtime 缓存
+function autoselHit() {
+  const file = path.join(ROOT, '..', 'autosel_results', 'latest.json');
+  let st = null;
+  try { st = fs.statSync(file); } catch (e) { return { date: '', map: {} }; }
+  if (AUTOSEL_HIT.cache && AUTOSEL_HIT.at === st.mtimeMs) return AUTOSEL_HIT.cache;
+  let data = null;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { data = null; }
+  const map = {};
+  const put = (rows, kind) => (rows || []).forEach((r) => {
+    if (!r || !r.code) return;
+    if (kind === 'watch' && map[r.code]) return;
+    map[r.code] = { kind: kind, grade: r.grade || '', score: r.score == null ? null : r.score, sector: r.sector || '' };
+  });
+  if (data) { put(data.picks, 'pick'); put(data.watch, 'watch'); }
+  const cache = { date: (data && data.trade_date) || '', map: map };
+  AUTOSEL_HIT = { at: st.mtimeMs, cache: cache };
+  return cache;
+}
+
+function handleWatch(q, res) {
+  const codes = String(q.get('codes') || '').split(',')
+    .map((s) => s.trim()).filter((c) => /^\d{6}$/.test(c)).slice(0, 300);
+  if (!codes.length) return sendJson(res, 400, { ok: false, error: 'codes 不能为空' });
+  buildBlockIndex();
+  const auto = autoselHit();
+  const items = codes.map((code) => {
+    const v = SNAP_ROWS[code] || {};
+    const keep = {};
+    WATCH_FIELDS.forEach((k) => { if (v[k] !== undefined && v[k] !== null) keep[k] = v[k]; });
+    const blocks = (BLOCK_OF[code] || []).map((name) => {
+      const m = BLOCK_META[name] || {};
+      return { name: name, pct: m.pct, chg5: m.chg5, chg20: m.chg20, pos20: m.pos20, kind: m.kind };
+    }).sort((a, b) => Math.abs(b.chg20 || 0) - Math.abs(a.chg20 || 0));
+    return { code: code, name: STOCK_NAMES[code] || '', v: keep, blocks: blocks.slice(0, 8), autosel: auto.map[code] || null };
+  });
+  sendJson(res, 200, { ok: true, date: SNAP_DATE, autosel_date: auto.date, items: items });
+}
+
 function handleKline(q, res) {
   const code = String(q.get('code') || '').trim();
   const period = String(q.get('period') || 'day');
@@ -910,6 +990,8 @@ function loadMembers() {
   try {
     const loaded = JSON.parse(fs.readFileSync(path.join(XUANGU, 'block_members.json'), 'utf8'));
     if (!loaded || !loaded.blocks) throw new Error('block_members 结构不完整');
+    BLOCK_OF = null;
+    BLOCK_META = null;
     MEMBERS = loaded;
     console.log('block members loaded: ' + Object.keys(MEMBERS.blocks).length + ' blocks');
   } catch (e) {
@@ -1419,6 +1501,7 @@ const server = http.createServer((req, res) => {
       });
     });
   }
+  if (p === '/api/watch') return handleWatch(u.searchParams, res);
   if (p === '/api/sectors') return handleSectors(u.searchParams, res);
   if (p === '/api/limitup') {
     const d = calcLimitPools();
