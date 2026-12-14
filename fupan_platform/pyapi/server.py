@@ -13,7 +13,7 @@ import time
 from flask import Flask, Response, jsonify, request
 
 from . import bootstrap, EXTERNAL_DATA_ROOT, db
-from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel
+from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel, freshness
 from .services.scan import Busy
 
 APP_VERSION = '1.0'
@@ -324,6 +324,12 @@ def starsky_results():
     return call(starsky.results)
 
 
+@app.post('/starsky/refresh')
+def starsky_refresh():
+    """按上次板块重算一次：前端发现结果落后时自动追平。"""
+    return call(starsky.refresh)
+
+
 # ---------- 阴阳谱核心（大盘阴阳谱近似移植：百日新高/新低家数 + 金银手指） ----------
 
 @app.get('/yinyangpu/meta')
@@ -371,6 +377,19 @@ def pattern_progress():
 @app.get('/pattern/results')
 def pattern_results():
     return call(pattern.results)
+
+
+@app.post('/pattern/refresh')
+def pattern_refresh():
+    """按上次模板重算一次：前端发现结果落后时自动追平。"""
+    return call(pattern.refresh)
+
+
+# ---------- 数据新鲜度：各节点数据日期巡检（谁落后于日线一眼可见） ----------
+
+@app.get('/freshness')
+def freshness_overview():
+    return call(freshness.overview)
 
 
 # ---------- 预警中心（B2 雷达盯盘 + B5 龙虎榜 + B4 基本面·消息面） ----------

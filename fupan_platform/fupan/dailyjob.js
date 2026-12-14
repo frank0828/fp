@@ -4,6 +4,7 @@
   'use strict';
 
   var S = { d: null, auto: null, autoErr: '', autoErrKind: '', busy: false, msg: '', poll: null, logAtBottom: true };
+  var FR = { d: null, err: '' };
   var active = false;
 
   // 自动选股（每日更新的最后一环，结果落 autosel_results/latest.json）
@@ -54,6 +55,13 @@
     h += '<div class="kv" id="dj-auto-kv"><div>状态<b>加载中…</b></div></div>';
     h += '<div id="dj-auto-body" style="margin-top:8px"></div>';
     h += '<div class="dim" id="dj-auto-note" style="margin-top:8px;font-size:11px;line-height:1.8"></div>';
+    h += '</div>';
+    h += '</div>';
+    h += '<div class="row" style="margin-bottom:10px">';
+    h += '<div class="card" style="flex:1;min-width:460px">';
+    h += '<h3>各节点数据日期 <em id="dj-fresh-meta">—</em></h3>';
+    h += '<div id="dj-fresh" style="font-size:11.5px">加载中…</div>';
+    h += '<div class="dim" id="dj-fresh-note" style="margin-top:8px;font-size:11px;line-height:1.8"></div>';
     h += '</div>';
     h += '</div>';
     h += '<div class="card">';
@@ -222,6 +230,58 @@
     });
   }
 
+  // ---------- 各节点数据日期：谁落后于日线一眼可见 ----------
+  function freshTag(r) {
+    if (r.stale) return '<span style="color:var(--up)">落后</span>';
+    if (!r.date) return '<span class="dim">无数据</span>';
+    return '<span style="color:var(--ok)">最新</span>';
+  }
+
+  function renderFresh() {
+    var box = document.getElementById('dj-fresh');
+    var meta = document.getElementById('dj-fresh-meta');
+    var note = document.getElementById('dj-fresh-note');
+    if (!box) return;
+    if (FR.err) {
+      box.innerHTML = '<div style="color:var(--up);line-height:1.9">' + esc(FR.err) + '</div>';
+      if (note) note.innerHTML = '修：左侧「运维 → 服务控制」重启 pyapi，再点本页「刷新」。';
+      return;
+    }
+    var d = FR.d;
+    if (!d) { box.innerHTML = '<span class="dim">加载中…</span>'; return; }
+    if (meta) {
+      meta.textContent = '日线基准 ' + (d.latest || '—') + ' · 巡检于 ' + (d.checked_at || '') +
+        (d.stale_count ? ' · ' + d.stale_count + ' 个节点落后' : ' · 全部最新');
+    }
+    var h = '<table style="width:100%;font-size:11.5px"><thead><tr>' +
+      '<th style="text-align:left">节点</th><th>数据日期</th><th>数量</th><th>状态</th>' +
+      '<th style="text-align:left">说明</th></tr></thead><tbody>';
+    (d.rows || []).forEach(function (r) {
+      h += '<tr><td style="text-align:left">' + esc(r.name) + '</td>' +
+        '<td style="white-space:nowrap">' + esc(r.date || '—') + '</td>' +
+        '<td class="dim">' + (r.count == null ? '—' : esc(r.count)) + '</td>' +
+        '<td>' + freshTag(r) + '</td>' +
+        '<td class="dim" style="text-align:left">' + esc(r.note || '') + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    box.innerHTML = h;
+    if (note) note.innerHTML = esc(d.note || '');
+  }
+
+  function loadFreshness() {
+    return fetch('/py/freshness').then(function (r) {
+      // 404 = pyapi 活着但没这条路由，说明进程还是更新代码之前启的那个
+      if (r.status === 404) { throw new Error('HTTP 404：pyapi 还是更新代码之前启动的那个进程'); }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      if (!d || d.ok === false) throw new Error((d && d.error) || '接口返回失败');
+      FR.d = d; FR.err = ''; renderFresh();
+    }, function (e) {
+      FR.d = null; FR.err = e.message || String(e); renderFresh();
+    });
+  }
+
   function load() {
     return fetch('/api/job').then(function (r) { return r.json(); }).then(function (d) {
       S.d = d;
@@ -278,7 +338,7 @@
       });
     };
 
-    if (refresh) refresh.onclick = function () { S.msg = ''; load(); loadAuto(); };
+    if (refresh) refresh.onclick = function () { S.msg = ''; load(); loadAuto(); loadFreshness(); };
 
     if (en) en.onchange = function () {
       S.msg = en.checked ? '勾选后点「保存」生效' : '取消勾选后点「保存」停用';
@@ -293,6 +353,7 @@
     bind();
     load();
     loadAuto();
+    loadFreshness();
     if (S.poll) clearInterval(S.poll);
     S.poll = setInterval(function () { if (active) load(); }, 5000);
   };

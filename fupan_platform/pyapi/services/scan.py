@@ -3,6 +3,7 @@
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from .. import EXTERNAL_DATA_ROOT
 
@@ -73,3 +74,54 @@ def _enumerate_daily():
         if os.path.exists(path):
             out.append((code, name, path))
     return out
+
+
+# ---------- 结果新鲜度：各扫描节点（星空图/形态选股/阴阳谱…）都落盘快照，
+# 日更只更新日线不会重算它们，所以必须拿结果的 data_date 跟底层日线最新交易日比一下。
+
+_MARKET_LATEST = {'ts': 0.0, 'value': None}
+MARKET_LATEST_TTL = 120.0
+
+
+def _tail_date(path):
+    """读日线 CSV 尾部取最后一根 K 线的日期（不解析整个文件）。"""
+    try:
+        with open(path, 'rb') as fp:
+            fp.seek(0, os.SEEK_END)
+            size = fp.tell()
+            fp.seek(max(0, size - 512))
+            chunk = fp.read().decode('utf-8', errors='ignore')
+        for line in reversed([ln for ln in chunk.splitlines() if ln.strip()]):
+            d = line.split(',', 1)[0][:10]
+            if len(d) == 10 and d[4] == '-' and d[7] == '-' and d[:4].isdigit():
+                return d
+        return None
+    except Exception:
+        return None
+
+
+def market_latest_date(ttl=MARKET_LATEST_TTL):
+    """全市场日线文件的最新交易日（全市场取最大值，带 TTL 缓存）。
+
+    全量扫 5000+ 文件尾部只读 512 字节，一两秒内完成；接口会被反复请求，
+    所以缓存 2 分钟，够判断“结果有没有落后一个交易日”。
+    """
+    now = time.time()
+    if _MARKET_LATEST['value'] and now - _MARKET_LATEST['ts'] < ttl:
+        return _MARKET_LATEST['value']
+    items = _enumerate_daily()
+    best = None
+    if items:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for d in ex.map(lambda it: _tail_date(it[2]), items):
+                if d and (best is None or d > best):
+                    best = d
+    _MARKET_LATEST.update(ts=now, value=best)
+    return best
+
+
+def fresh_info(data_date, latest=None):
+    """结果新鲜度：data_date 落后于底层日线最新交易日时 stale=True。"""
+    latest = latest if latest is not None else market_latest_date()
+    d = str(data_date or '')
+    return {'latest_date': latest, 'stale': bool(latest and d and d < latest)}

@@ -19,7 +19,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from .scan import Busy, _enumerate_daily, _new_state, _finish, _start, normalize_codes, progress
+from .scan import Busy, _enumerate_daily, _new_state, _finish, _start, normalize_codes, progress, fresh_info
 
 DATA_BASE = os.environ.get('FUPAN_DATA_ROOT', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'data')))
 DATA_ROOT = os.path.join(DATA_BASE, 'stock_data')
@@ -236,6 +236,7 @@ def start(payload):
             rows.sort(key=lambda r: r['score'], reverse=reverse)
             rows = rows[:top]
             now = datetime.now()
+            data_date = max((str(r.get('date') or '') for r in rows), default='')
             STATE['results'] = {
                 'method': {k: METHOD_BY_ID[method][k] for k in ('id', 'name', 'desc')},
                 'top': top,
@@ -245,6 +246,7 @@ def start(payload):
                 'source_name': (local.get(source_code) or (None, None, None))[1] if source_code else None,
                 'only_shared_blocks': only_shared,
                 'source_blocks': sorted(source_blocks)[:20],
+                'data_date': data_date,
                 'scan_date': now.strftime('%Y-%m-%d'),
                 'scan_time': now.strftime('%H:%M:%S'),
                 'total_stocks': len(picked),
@@ -278,16 +280,70 @@ def _save(data):
         pass
 
 
+def _disk():
+    path = os.path.join(RESULT_ROOT, 'latest.json')
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding='utf-8') as fp:
+            return json.load(fp)
+    except Exception:
+        return None
+
+
+def _last_payload():
+    """用上一次的参数（模板/口径/源股）重组一份请求，供自动追平重算。"""
+    d = _disk() or {}
+    tpl = d.get('template') or []
+    if not isinstance(tpl, list) or len(tpl) < 3:
+        return None
+    method = ((d.get('method') or {}).get('id') or DEFAULTS['method'])
+    return {
+        'template': tpl,
+        'method': method if method in METHOD_BY_ID else DEFAULTS['method'],
+        'top': d.get('top') or DEFAULTS['top'],
+        'source_code': d.get('source_code'),
+        'only_shared_blocks': bool(d.get('only_shared_blocks')),
+    }
+
+
+def refresh():
+    """按上次模板重算一次（前端发现结果落后时的自动追平）。"""
+    if STATE['running']:
+        raise Busy('形态选股正在进行中，请等待完成')
+    payload = _last_payload()
+    if not payload:
+        return {'ok': False, 'msg': '还没有历史模板，无法自动追平'}
+    start(payload)
+    return {'ok': True, 'msg': '已按上次模板（%d 根）重算' % len(payload['template'])}
+
+
+def refresh_sync(timeout=1800):
+    """同步重算上次模板：日更末尾调用，等算完再返回（失败不影响主流程）。"""
+    payload = _last_payload()
+    if not payload:
+        return {'ok': False, 'msg': '还没有历史模板'}
+    if STATE['running']:
+        return {'ok': False, 'msg': '正在计算中，跳过'}
+    start(payload)
+    deadline = time.time() + timeout
+    while STATE['running'] and time.time() < deadline:
+        time.sleep(0.5)
+    data = STATE['results'] or {}
+    return {'ok': not STATE['error'], 'data_date': data.get('data_date'),
+            'matched': data.get('matched_count'), 'elapsed_seconds': data.get('elapsed_seconds'),
+            'error': STATE['error']}
+
+
 def results():
     data = STATE['results']
+    info = fresh_info((data or {}).get('data_date'))
+    if data and info['stale']:
+        # 日线已更新：内存里的旧结果作废，改读磁盘（磁盘也旧就如实标 stale 让前端重算）
+        data = None
     if not data:
-        path = os.path.join(RESULT_ROOT, 'latest.json')
-        if os.path.exists(path):
-            try:
-                with open(path, encoding='utf-8') as fp:
-                    data = json.load(fp)
-            except Exception:
-                data = None
+        data = _disk()
+        info = fresh_info((data or {}).get('data_date'))
     if not data:
         raise FileNotFoundError('暂无结果，请先执行形态选股')
-    return {'ok': True, **data}
+    return {'ok': True, **data, **info}

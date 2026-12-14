@@ -687,6 +687,30 @@ def refresh_yinyangpu(status):
         return None
 
 
+def refresh_scanners(status):
+    """把「手动扫描」类结果追到当前日线：星空图、形态选股。
+
+    这两份结果和阴阳谱一样是落盘快照（starsky_results/、pattern_results/ 的
+    latest.json），日更只更新日线不重算它们，页面就会长期停在旧交易日。
+    这里按上次用的板块/模板重算一次并等它算完；没有历史结果或失败只告警。
+    """
+    try:
+        from pyapi.services import pattern, starsky
+    except Exception as exc:  # noqa: BLE001
+        status["scanners"] = {"error": str(exc)}
+        logging.warning("扫描类结果追平跳过（导入失败）：%s", exc)
+        return
+    out = {}
+    for name, fn in (("starsky", starsky.refresh_sync), ("pattern", pattern.refresh_sync)):
+        try:
+            out[name] = fn()
+            logging.info("扫描结果追平 %s：%s", name, out[name])
+        except Exception as exc:  # noqa: BLE001
+            out[name] = {"error": str(exc)}
+            logging.warning("扫描结果追平 %s 失败（不影响本轮数据更新）：%s", name, exc)
+    status["scanners"] = out
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lookback-days", type=int, default=10)
@@ -695,6 +719,7 @@ def main():
     parser.add_argument("--skip-members", action="store_true", help="跳过成分股快照更新（Tushare 额度用尽时使用）")
     parser.add_argument("--resume-from-build", action="store_true", help="跳过行情抓取/成分股/导出，直接用本地数据重算产物")
     parser.add_argument("--skip-autosel", action="store_true", help="跳过最后一环的自动选股")
+    parser.add_argument("--skip-scanners", action="store_true", help="跳过星空图/形态选股的结果追平")
     args = parser.parse_args()
     if args.lookback_days < 1:
         parser.error("--lookback-days 必须大于 0")
@@ -724,6 +749,12 @@ def main():
                 finish_build(root, args.years, args.limit, status)
                 # 产物重算后目录里已经是新数据，阴阳谱跟着刷到最新交易日
                 refresh_yinyangpu(status)
+                # 星空图/形态选股也是落盘快照，同步追到最新交易日
+                if args.skip_scanners:
+                    logging.warning("按参数跳过星空图/形态选股结果追平")
+                    status["scanners"] = {"status": "skipped"}
+                else:
+                    refresh_scanners(status)
                 # 重算产物后目录里已经是新数据，自动选股跟着重跑一次
                 if args.skip_autosel:
                     status["autosel"] = {"status": "skipped"}
@@ -779,6 +810,12 @@ def main():
             finish_build(root, args.years, args.limit, status)
             # 阴阳谱随日更刷新（以前只能手动点「计算」，读数会停在旧交易日）
             refresh_yinyangpu(status)
+            # 星空图/形态选股：同样是手动触发的落盘快照，不追平就会一直显示旧交易日
+            if args.skip_scanners:
+                logging.warning("按参数跳过星空图/形态选股结果追平")
+                status["scanners"] = {"status": "skipped"}
+            else:
+                refresh_scanners(status)
             # 板块热度的资金流快照：失败只告警，前端会沿用旧快照，不影响本轮主流程
             try:
                 from fetch_moneyflow_tushare import refresh_moneyflow

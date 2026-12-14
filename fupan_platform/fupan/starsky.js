@@ -7,8 +7,10 @@
     block: '', filter: '',
     x: 'pct', y: 'amp', size: 'float_mcap',
     meta: null, data: null, err: null, timer: null,
-    points: [], hover: -1
+    points: [], hover: -1, fixMsg: ''
   };
+  // 本次会话已经尝试追平的“板块|数据日期”，避免重复触发重算
+  var fixedAt = '';
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -118,6 +120,12 @@
     } else {
       h += '<div class="card"><h3>星空图 · ' + esc(d.block) + ' <em>' + d.count + ' 只成分 · 数据日期 ' +
         esc(d.data_date || '') + ' · 耗时 ' + (d.elapsed_seconds || 0) + 's</em></h3>';
+      if (d.stale) {
+        // 落盘快照不随日线更新自动刷新：明确告知落后，而不是让人以为行情只到这一天
+        h += '<div class="dim" style="margin:-2px 0 8px;color:#d9534f">⚠ 底层日线已到 <b>' +
+          esc(d.latest_date || '-') + '</b>，上图是 <b>' + esc(d.data_date || '-') +
+          '</b> 的旧快照' + (S.fixMsg ? '（' + esc(S.fixMsg) + '）' : '') + '</div>';
+      }
       h += '<div class="kchart" id="ss-chart" style="height:460px"><canvas id="ss-cv"></canvas><div class="kdtip" id="ss-tip"></div></div>';
       h += '<div class="klegend"><span><i class="kdot-up"></i>当日涨</span><span><i class="kdot-down"></i>当日跌</span>' +
         '<span>气泡大小 = ' + esc(axisName(S.size)) + '</span><span>点击散点跳转K线 · PageUp/PageDown 按成分顺序循环</span></div>';
@@ -339,6 +347,20 @@
       if (!d.ok) { S.err = d.error || '读取结果失败'; render(); return; }
       S.err = null; S.data = d; S.hover = -1;
       render();
+      if (d.stale) autoFix(d);
+    });
+  }
+
+  // 结果落后于日线时，按上次板块在后台重算一次（同一个“板块|数据日期”只自动跑一次）
+  function autoFix(d) {
+    var key = d.block + '|' + (d.data_date || '');
+    if (fixedAt === key) return;
+    fixedAt = key;
+    S.fixMsg = '已自动按「' + d.block + '」重算，完成后自动刷新';
+    render();
+    post('/starsky/refresh', {}).then(function (r) {
+      if (!r.ok) { S.fixMsg = '自动重算未启动：' + (r.error || r.msg || '未知原因'); render(); return; }
+      poll();
     });
   }
 

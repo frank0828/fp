@@ -6,8 +6,10 @@
   var S = {
     template: null, sourceCode: '', sourceName: '', from: '', to: '', window: 30,
     method: 'corr', top: 30, onlyShared: false, codes: '',
-    meta: null, data: null, err: null, timer: null, tplFrom: ''
+    meta: null, data: null, err: null, timer: null, tplFrom: '', fixMsg: ''
   };
+  // 本次会话已经尝试追平的“数据日期”，避免重复触发重算
+  var fixedAt = '';
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -149,8 +151,15 @@
     } else {
       var rows = d.results || [];
       var better = d.method && d.method.id === 'corr' ? '越大越像' : '越小越像';
-      h += '<div class="card"><h3>' + esc(resultLabel()) + ' <em>' + esc(d.scan_date || '') + ' ' + esc(d.scan_time || '') +
+      h += '<div class="card"><h3>' + esc(resultLabel()) + ' <em>数据日期 ' + esc(d.data_date || '—') +
+        ' · 上次扫描 ' + esc(d.scan_date || '') + ' ' + esc(d.scan_time || '') +
         ' · 模板' + d.window + '根 · 命中 ' + d.matched_count + ' / ' + d.total_stocks + ' · 耗时 ' + (d.elapsed_seconds || 0) + 's</em></h3>';
+      if (d.stale) {
+        // 落盘快照不随日线更新自动刷新：告知落后并已自动重算一次
+        h += '<div class="dim" style="margin:-2px 0 8px;color:#d9534f">⚠ 底层日线已到 <b>' +
+          esc(d.latest_date || '-') + '</b>，上面是 <b>' + esc(d.data_date || '-') +
+          '</b> 的旧快照' + (S.fixMsg ? '（' + esc(S.fixMsg) + '）' : '') + '</div>';
+      }
       if (!rows.length) {
         h += '<div class="empty">没有匹配结果</div>';
       } else {
@@ -249,6 +258,20 @@
     py('/pattern/results').then(function (d) {
       if (!d.ok) { S.err = d.error || '读取结果失败'; render(); return; }
       S.err = null; S.data = d; render();
+      if (d.stale) autoFix(d);
+    });
+  }
+
+  // 结果落后于日线时，按上次模板在后台重算一次（同一个数据日期只自动跑一次）
+  function autoFix(d) {
+    var key = d.data_date || 'stale';
+    if (fixedAt === key) return;
+    fixedAt = key;
+    S.fixMsg = '已自动按上次模板重算，完成后自动刷新';
+    render();
+    post('/pattern/refresh', {}).then(function (r) {
+      if (!r.ok) { S.fixMsg = '自动重算未启动：' + (r.error || r.msg || '未知原因'); render(); return; }
+      poll();
     });
   }
 

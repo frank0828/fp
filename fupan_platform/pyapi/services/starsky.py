@@ -17,7 +17,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from .scan import Busy, _enumerate_daily, _new_state, _finish, _start, progress
+from .scan import Busy, _enumerate_daily, _new_state, _finish, _start, progress, fresh_info, market_latest_date
 
 DATA_BASE = os.environ.get('FUPAN_DATA_ROOT', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'data')))
 DATA_ROOT = os.path.join(DATA_BASE, 'stock_data')
@@ -121,6 +121,71 @@ def _compute_one(code, name, csv_path):
         return None
 
 
+def _disk():
+    path = os.path.join(RESULT_ROOT, 'latest.json')
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding='utf-8') as fp:
+            return json.load(fp)
+    except Exception:
+        return None
+
+
+def _run(block):
+    """重算一个板块（同步）：结果写进 STATE 与磁盘，进度只动 STATE 的 total/done。"""
+    latest = market_latest_date()
+    with _lock:
+        cached = _CACHE.get(block)
+    # 缓存必须跟“数据日期”挂钩：日线一更新，旧缓存就得作废重算，
+    # 否则长跑的 pyapi 进程会一直把上次的结果当成新的发出去。
+    if cached is not None and cached.get('data_date') == latest:
+        STATE['total'] = cached['count']
+        STATE['done'] = cached['count']
+        STATE['results'] = cached
+        return cached
+    local = {s[0]: s for s in _enumerate_daily()}
+    members = _members()['blocks'][block]
+    picked = [local[c] for c in members if c in local]
+    missing = [c for c in members if c not in local]
+    STATE['total'] = len(picked)
+    rows, done = [], 0
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(picked)))) as ex:
+        futs = [ex.submit(_compute_one, it[0], it[1], it[2]) for it in picked]
+        for fut in as_completed(futs):
+            done += 1
+            STATE['done'] = done
+            try:
+                row = fut.result()
+                if row:
+                    rows.append(row)
+            except Exception:
+                pass
+    rows.sort(key=lambda r: r['code'])
+    now = datetime.now()
+    data_date = max((r['date'] for r in rows), default='')
+    payload_out = {
+        'block': block,
+        'member_count': len(members),
+        'count': len(rows),
+        'data_date': data_date,
+        'scan_date': now.strftime('%Y-%m-%d'),
+        'scan_time': now.strftime('%H:%M:%S'),
+        'elapsed_seconds': round(time.time() - STATE['start_time'], 1) if STATE['start_time'] else 0,
+        'missing_codes': missing,
+        'axes': AXES,
+        'defaults': DEFAULTS,
+        'items': rows,
+    }
+    STATE['results'] = payload_out
+    with _lock:
+        _CACHE[block] = payload_out
+        while len(_CACHE) > CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))
+    _save(payload_out)
+    return payload_out
+
+
 def start(payload):
     if STATE['running']:
         raise Busy('星空图正在计算中，请等待完成')
@@ -133,51 +198,7 @@ def start(payload):
     def work():
         _start(STATE)
         try:
-            with _lock:
-                cached = _CACHE.get(block)
-            if cached is not None:
-                STATE['total'] = cached['count']
-                STATE['done'] = cached['count']
-                STATE['results'] = cached
-                return
-            local = {s[0]: s for s in _enumerate_daily()}
-            picked = [local[c] for c in members if c in local]
-            missing = [c for c in members if c not in local]
-            STATE['total'] = len(picked)
-            rows, done = [], 0
-            with ThreadPoolExecutor(max_workers=min(8, max(1, len(picked)))) as ex:
-                futs = [ex.submit(_compute_one, it[0], it[1], it[2]) for it in picked]
-                for fut in as_completed(futs):
-                    done += 1
-                    STATE['done'] = done
-                    try:
-                        row = fut.result()
-                        if row:
-                            rows.append(row)
-                    except Exception:
-                        pass
-            rows.sort(key=lambda r: r['code'])
-            now = datetime.now()
-            data_date = max((r['date'] for r in rows), default='')
-            payload_out = {
-                'block': block,
-                'member_count': len(members),
-                'count': len(rows),
-                'data_date': data_date,
-                'scan_date': now.strftime('%Y-%m-%d'),
-                'scan_time': now.strftime('%H:%M:%S'),
-                'elapsed_seconds': round(time.time() - STATE['start_time'], 1),
-                'missing_codes': missing,
-                'axes': AXES,
-                'defaults': DEFAULTS,
-                'items': rows,
-            }
-            STATE['results'] = payload_out
-            with _lock:
-                _CACHE[block] = payload_out
-                while len(_CACHE) > CACHE_MAX:
-                    _CACHE.pop(next(iter(_CACHE)))
-            _save(payload_out)
+            _run(block)
         except Exception as e:
             STATE['error'] = str(e)
         finally:
@@ -186,6 +207,38 @@ def start(payload):
     threading.Thread(target=work, daemon=True).start()
     return {'ok': True, 'msg': '星空图已启动（%s，%d 只成分）' % (block, len(members)),
             'block': block, 'member_count': len(members)}
+
+
+def _last_block():
+    return str((_disk() or {}).get('block') or '').strip()
+
+
+def refresh():
+    """按上次用的板块重算一次（前端发现结果落后时的自动追平）。"""
+    if STATE['running']:
+        raise Busy('星空图正在计算中，请等待完成')
+    block = _last_block()
+    if not block:
+        return {'ok': False, 'msg': '还没有历史结果，无法自动追平'}
+    start({'block': block})
+    return {'ok': True, 'msg': '已按上次板块「%s」重算' % block, 'block': block}
+
+
+def refresh_sync(timeout=600):
+    """同步重算上次板块：日更末尾调用，等算完再返回（失败不影响主流程）。"""
+    block = _last_block()
+    if not block:
+        return {'ok': False, 'msg': '还没有历史结果'}
+    if STATE['running']:
+        return {'ok': False, 'msg': '正在计算中，跳过'}
+    start({'block': block})
+    deadline = time.time() + timeout
+    while STATE['running'] and time.time() < deadline:
+        time.sleep(0.3)
+    data = STATE['results'] or {}
+    return {'ok': not STATE['error'], 'block': block, 'count': data.get('count'),
+            'data_date': data.get('data_date'), 'elapsed_seconds': data.get('elapsed_seconds'),
+            'error': STATE['error']}
 
 
 def _save(data):
@@ -199,14 +252,13 @@ def _save(data):
 
 def results():
     data = STATE['results']
+    info = fresh_info((data or {}).get('data_date'))
+    if data and info['stale']:
+        # 日线已更新：内存里的旧结果作废，改读磁盘（磁盘也旧就如实标 stale 让前端重算）
+        data = None
     if not data:
-        path = os.path.join(RESULT_ROOT, 'latest.json')
-        if os.path.exists(path):
-            try:
-                with open(path, encoding='utf-8') as fp:
-                    data = json.load(fp)
-            except Exception:
-                data = None
+        data = _disk()
+        info = fresh_info((data or {}).get('data_date'))
     if not data:
         raise FileNotFoundError('暂无结果，请先选择板块')
-    return {'ok': True, **data}
+    return {'ok': True, **data, **info}
