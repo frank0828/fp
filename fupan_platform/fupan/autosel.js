@@ -158,6 +158,34 @@
     return g;
   }
 
+  // 两个页面为什么只数不同：把四层收窄摊开写清楚，避免被误以为「数据没同步」
+  function diffHint(d) {
+    var u = d.universe || {};
+    var g = d.sector_gate || {};
+    var sel = d.selection || {};
+    var st = d.state || {};
+    var route = d.route || [];
+    var on = route.indexOf(RESONANCE_NAMES[0]) >= 0 || route.indexOf(RESONANCE_NAMES[1]) >= 0;
+    var h = '<div style="margin-top:10px;padding:8px 10px;border-left:3px solid var(--accent);' +
+      'background:rgba(255,255,255,.03);font-size:11.5px;line-height:1.9">';
+    h += '<b>为什么和「策略选股」页的只数不一样</b>（本页是它的子集，不是同一口径）：<br>';
+    h += '① <b>候选池</b>：策略选股 = 全市场 ' + num(u.before, 0) + ' 只、不做剔除；本页先洗池 → <b>' +
+      num(u.after, 0) + '</b> 只（硬排除 ST/退市/停牌/次新/一字板/股价&lt;2元，软排除 20 日均额&lt;1亿）。<br>';
+    h += '② <b>公式路由</b>：这两条公式只在<b>进攻期</b>运行；本次状态 <b>' + esc(st.state_cn || '—') +
+      '</b>，路由公式 ' + esc(route.join(' / ') || '—') +
+      (on ? '（<b>含</b>这两条）' : '（<b>不含</b>这两条）') + '。<br>';
+    h += '③ <b>板块前置</b>：门槛 ' + num(g.threshold, 0) + ' 分，' + num(g.before, 0) + ' → <b>' +
+      num(g.after, 0) + '</b> 只。<br>';
+    h += '④ <b>名单截断</b>：观察池实测 ' + num(sel.watch, 0) + ' 只（上限 ' +
+      num((sel.total_limit || 20) * 2, 0) + '）；推荐名单另需 A/B 级 ≥60 分、单板块 ≤' +
+      num(sel.sector_limit, 0) + '、总数 ≤' + num(sel.total_limit, 0) +
+      '，置信度 low 时只出观察池。<br>';
+    h += '⑤ <b>本清单</b>再从推荐名单（今日 <b>' + (d.picks || []).length +
+      '</b> 只）里二次筛，推荐为 0 时必然为空。';
+    h += '</div>';
+    return h;
+  }
+
   function resonanceCard(d) {
     var picks = d.picks || [];
     var g = resonanceGroups(d);
@@ -168,7 +196,8 @@
     var h = '<div class="card"><h3>公式共振清单<em>' + total + ' 只</em></h3>';
     h += '<div class="dim">口径：从当日推荐名单（' + picks.length + ' 只）里挑出命中「' +
       esc(RESONANCE_NAMES[0]) + '」和/或「' + esc(RESONANCE_NAMES[1]) +
-      '」的票。这两个公式与「策略选股」页（/xuangu/）的预设公式同源，两边命中结果天然一致。</div>';
+      '」的票。公式条件与「策略选股」页（/xuangu/）的预设逐条一致，但本页是「先洗池 → 再路由 → 再截断」后的子集。</div>';
+    h += diffHint(d);
 
     if (!on) {
       h += '<div class="dim" style="margin-top:6px">本次路由公式为 <b>' +

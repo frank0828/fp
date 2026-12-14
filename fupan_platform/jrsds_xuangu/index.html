@@ -330,6 +330,19 @@
         <span class="hint" id="dataHint"></span>
         <a class="rlink" id="btnReload" onclick="location.reload()">重载</a>
       </div>
+      <details id="scopeNote" style="margin:0 0 8px">
+        <summary class="hint" style="cursor:pointer">口径提示：本页命中数常多于「每日自动选股」名单，为什么？（点开）</summary>
+        <div style="margin-top:6px;padding:8px 10px;border-left:3px solid var(--accent);background:rgba(255,255,255,.03);font-size:11.5px;line-height:1.9;text-align:left">
+          <b>① 本页不做任何剔除</b>：在全市场快照上直接套公式，上方「非ST / 非停牌 / 剔除新股 / 剔除一字板 / 剔除风险股」
+          默认全部关闭，所以 ST、退市整理、次新、股价低于 2 元的票都会出现在命中列表里。
+          <br><b>② 「每日自动选股」有三层收窄</b>：先洗池（硬排除 ST/退市/停牌/次新/一字板/股价&lt;2元，软排除 20 日均额&lt;1亿，
+          实测约 5738 只 → 2724 只）→ 再板块前置（按情绪期门槛）→ 最后按级别与数量截断（A/B 级需 ≥60 分、单板块 ≤3、总数 ≤20，观察池 ≤40）。
+          <br><b>③ 这两条公式在自动选股里只在「进攻期」路由</b>：「五项共振选股」「主信号 · 防过热+加速」只在进攻期计算，
+          分歧期 / 退潮期 / 企稳期不跑 —— 这些日子自动选股名单里压根不会出现它们的票，而本页照常出结果。
+          <br><b>④ 结论</b>：本页命中 ≈ 自动选股候选池的<b>超集</b>，两边只数天然不同，不是数据没有同步。
+          要核对同一天差在哪一层，请打开「每日自动选股」页看「候选池」卡（全市场 → 清洗后 → 板块前置 → 命中公式）与「本次路由公式」。
+        </div>
+      </details>
       <div class="tablewrap" id="tablewrap"></div>
     </div>
   </section>
