@@ -95,9 +95,9 @@
 
   function pickTable(list, emptyText) {
     if (!list || !list.length) return '<div class="empty">' + esc(emptyText) + '</div>';
-    // 12 列在窄窗口下会被压成竖排，给最小宽度 + 双向滚动区
-    var h = '<table style="min-width:1180px;white-space:nowrap"><thead><tr><th>级别</th><th>代码</th><th>名称</th><th>总分</th><th>收盘</th>' +
-      '<th>涨跌%</th><th>换手%</th><th>额(亿)</th><th>主板块</th><th>五维</th><th>命中公式</th>' +
+    // 13 列在窄窗口下会被压成竖排，给最小宽度 + 双向滚动区
+    var h = '<table style="min-width:1320px;white-space:nowrap"><thead><tr><th>级别</th><th>代码</th><th>名称</th><th>总分</th><th>收盘</th>' +
+      '<th>涨跌%</th><th>换手%</th><th>额(亿)</th><th>主板块</th><th>五维</th><th>命中公式</th><th>预设公式</th>' +
       '<th>失效条件</th></tr></thead><tbody>';
     list.forEach(function (it) {
       var dims = it.dims || {};
@@ -111,6 +111,8 @@
       h += '<td>' + esc(it.sector || '—') + '</td>';
       h += '<td class="dim">' + esc(five) + '</td>';
       h += '<td class="dim">' + esc((it.formulas || []).join('/')) + '</td>';
+      var pl = presetLabel(it);
+      h += '<td class="' + (pl === '—' ? 'dim' : 'up') + '"><b>' + esc(pl) + '</b></td>';
       h += '<td class="dim">' + esc(it.invalidate_if || '') + '</td></tr>';
     });
     return '<div style="overflow:auto;max-height:540px">' + h + '</tbody></table></div>';
@@ -141,21 +143,41 @@
     return h + '</div>';
   }
 
-  // 公式共振清单：推荐名单里命中「主信号 · 防过热+加速」/「五项共振选股」的票单独拎出来。
+  // 公式共振清单：推荐名单里满足「主信号 · 防过热+加速」/「五项共振选股」的票单独拎出来。
   // 这两个公式与「策略选股」页（/xuangu/ 的 PRESETS）是同一套条件，命中口径一致。
-  var RESONANCE_NAMES = ['主信号 · 防过热+加速', '五项共振选股'];
+  // 后端新结果直接带 preset_hits（不受情绪路由限制）；旧结果回退用 formulas 判断。
+  var RES_MAIN = '主信号 · 防过热+加速';
+  var RES_FIVE = '五项共振选股';
+  var RESONANCE_NAMES = [RES_MAIN, RES_FIVE];
 
-  function resonanceGroups(d) {
+  function presetNames(it) {
+    if (it && Object.prototype.hasOwnProperty.call(it, 'preset_hits')) {
+      return it.preset_hits || [];
+    }
+    return (it && it.formulas) || [];
+  }
+
+  function presetGroups(d) {
     var g = { both: [], main: [], five: [] };
     (d.picks || []).forEach(function (it) {
-      var f = it.formulas || [];
-      var a = f.indexOf(RESONANCE_NAMES[0]) >= 0;
-      var b = f.indexOf(RESONANCE_NAMES[1]) >= 0;
+      var f = presetNames(it);
+      var a = f.indexOf(RES_MAIN) >= 0;
+      var b = f.indexOf(RES_FIVE) >= 0;
       if (a && b) g.both.push(it);
       else if (a) g.main.push(it);
       else if (b) g.five.push(it);
     });
     return g;
+  }
+
+  function presetLabel(it) {
+    var f = presetNames(it);
+    var a = f.indexOf(RES_MAIN) >= 0;
+    var b = f.indexOf(RES_FIVE) >= 0;
+    if (a && b) return '双公式';
+    if (a) return '主信号';
+    if (b) return '五项共振';
+    return '—';
   }
 
   // 两个页面为什么只数不同：把四层收窄摊开写清楚，避免被误以为「数据没同步」
@@ -171,9 +193,9 @@
     h += '<b>为什么和「策略选股」页的只数不一样</b>（本页是它的子集，不是同一口径）：<br>';
     h += '① <b>候选池</b>：策略选股 = 全市场 ' + num(u.before, 0) + ' 只、不做剔除；本页先洗池 → <b>' +
       num(u.after, 0) + '</b> 只（硬排除 ST/退市/停牌/次新/一字板/股价&lt;2元，软排除 20 日均额&lt;1亿）。<br>';
-    h += '② <b>公式路由</b>：这两条公式只在<b>进攻期</b>运行；本次状态 <b>' + esc(st.state_cn || '—') +
+    h += '② <b>公式路由</b>：自动选股只在<b>进攻期</b>把这两条公式放进路由；本次状态 <b>' + esc(st.state_cn || '—') +
       '</b>，路由公式 ' + esc(route.join(' / ') || '—') +
-      (on ? '（<b>含</b>这两条）' : '（<b>不含</b>这两条）') + '。<br>';
+      (on ? '（含这两条）' : '（不含这两条）') + '。下方预设命中清单按策略选股快照口径直接比对，<b>不受路由限制</b>。<br>';
     h += '③ <b>板块前置</b>：门槛 ' + num(g.threshold, 0) + ' 分，' + num(g.before, 0) + ' → <b>' +
       num(g.after, 0) + '</b> 只。<br>';
     h += '④ <b>名单截断</b>：观察池实测 ' + num(sel.watch, 0) + ' 只（上限 ' +
@@ -188,25 +210,23 @@
 
   function resonanceCard(d) {
     var picks = d.picks || [];
-    var g = resonanceGroups(d);
+    var g = presetGroups(d);
     var total = g.both.length + g.main.length + g.five.length;
-    var route = d.route || [];
-    var on = route.indexOf(RESONANCE_NAMES[0]) >= 0 || route.indexOf(RESONANCE_NAMES[1]) >= 0;
+    var summary = d.preset_resonance || {};
+    var market = summary.market || {};
 
     var h = '<div class="card"><h3>公式共振清单<em>' + total + ' 只</em></h3>';
-    h += '<div class="dim">口径：从当日推荐名单（' + picks.length + ' 只）里挑出命中「' +
-      esc(RESONANCE_NAMES[0]) + '」和/或「' + esc(RESONANCE_NAMES[1]) +
-      '」的票。公式条件与「策略选股」页（/xuangu/）的预设逐条一致，但本页是「先洗池 → 再路由 → 再截断」后的子集。</div>';
+    h += '<div class="dim">口径：从当日推荐名单（' + picks.length + ' 只）里挑出满足「策略选股」页预设公式前两项的票：' +
+      '「' + esc(RES_FIVE) + '」（牛熊线·牛 + GS策略·G区 + 主力雷达·多头 + 趋势雷达·未超买 + 机构活跃度·活跃）与「' +
+      esc(RES_MAIN) + '」（快慢差%&lt;15 + 乖离%&lt;10 + 主散差&gt;100）。按全市场快照字段直接比对，与情绪状态无关。</div>';
     h += diffHint(d);
-
-    if (!on) {
-      h += '<div class="dim" style="margin-top:6px">本次路由公式为 <b>' +
-        esc(route.join(' / ') || '—') + '</b>，不包含这两个公式 —— 它们只在<b>进攻期</b>运行，' +
-        '所以今天没有共振清单，属正常。</div></div>';
-      return h;
+    if (market && (market[RES_MAIN] !== undefined || market[RES_FIVE] !== undefined)) {
+      h += '<div class="dim" style="margin-top:6px">全市场命中（与策略选股页同口径）：<b>五项共振选股 ' +
+        num(market[RES_FIVE], 0) + ' 只</b> ｜ <b>主信号 · 防过热+加速 ' +
+        num(market[RES_MAIN], 0) + ' 只</b></div>';
     }
     if (!total) {
-      h += '<div class="empty">本次名单里没有命中这两个公式的票。</div></div>';
+      h += '<div class="dim" style="margin-top:6px">本次推荐名单里没有满足这两个预设公式的票。</div></div>';
       return h;
     }
 

@@ -115,6 +115,11 @@ FORMULAS = [
 BY_KEY = {item["key"]: item for item in FORMULAS}
 BY_NAME = {item["name"]: item for item in FORMULAS}
 
+# 「策略选股」页预设公式前两项：主信号·防过热+加速、五项共振选股。
+# 它们平时只在进攻期路由，但界面上的「预设公式命中」需要按全市场快照口径直接比对，
+# 不依赖状态路由（因此单独提供 preset_marks，复用同一套 conds，避免两处条件漂移）。
+PRESET_KEYS = ("main_signal", "five_resonance")
+
 ROUTES = {
     "attack": ["main_signal", "five_resonance", "pullback_strong"],
     "diverge": ["pullback_watch", "pullback_strict", "cross_ma20_vol"],
@@ -143,6 +148,28 @@ def evaluate(df, conds):
         values = pd.to_numeric(df[column], errors="coerce")
         mask &= _OPS[op](values, cond.get("value"))
     return mask
+
+
+def preset_marks(df):
+    """按「策略选股」页预设公式前两项给全市场打标（与情绪路由无关）。
+
+    返回 (counts, by_code)：counts={公式名: 命中只数}，by_code={code: [公式名...]}。
+    条件直接复用 FORMULAS 里与 index.html PRESETS 逐条对齐的 conds。
+    """
+    masks = {}
+    for key in PRESET_KEYS:
+        item = BY_KEY[key]
+        masks[item["name"]] = evaluate(df, item["conds"])
+    counts = {name: int(mask.sum()) for name, mask in masks.items()}
+    by_code = {}
+    if "code" in df.columns and len(df):
+        codes = df["code"].astype(str)
+        items = list(masks.items())
+        for idx, code in codes.items():
+            hits = [name for name, mask in items if bool(mask.get(idx, False))]
+            if hits:
+                by_code[code] = hits
+    return counts, by_code
 
 
 def route(state):

@@ -113,6 +113,33 @@ def _guard(t0):
         raise Abort("流程超过 %d 秒未完成" % config.TIMEOUT_SECONDS)
 
 
+def _preset_resonance(picks, counts, trade_date):
+    """推荐名单里命中「策略选股」页预设公式前两项的汇总（独立于状态路由）。"""
+    main_name, five_name = config.RESONANCE_NAMES
+    groups = {"both": 0, "main": 0, "five": 0}
+    for item in picks or []:
+        names = set(item.get("preset_hits") or [])
+        has_main = main_name in names
+        has_five = five_name in names
+        if has_main and has_five:
+            groups["both"] += 1
+        elif has_main:
+            groups["main"] += 1
+        elif has_five:
+            groups["five"] += 1
+    return {
+        "date": trade_date,
+        "basis": "按「策略选股」页预设公式前两项同口径直接比对，不依赖情绪状态路由",
+        "market": {main_name: int(counts.get(main_name, 0)),
+                   five_name: int(counts.get(five_name, 0))},
+        "picks_total": len(picks or []),
+        "both": groups["both"],
+        "main": groups["main"],
+        "five": groups["five"],
+        "hit_total": groups["both"] + groups["main"] + groups["five"],
+    }
+
+
 def _base_payload(trade_date):
     return {
         "version": config.VERSION,
@@ -185,6 +212,13 @@ def run(trade_date=None, skip_backfill=False, backtest=False):
         payload["hit_total"] = int(len(hits))
         payload["route"] = [formulas.BY_KEY[k]["name"] for k in formulas.route(status["state"])]
         payload["paused_formulas"] = paused
+        # 策略选股预设公式前两项（主信号 / 五项共振）：全市场按快照同口径直接比对，
+        # 不受情绪状态路由限制 —— 非进攻期也要能回答「名单里有多少只命中预设公式」
+        preset_counts, preset_by_code = formulas.preset_marks(today)
+        if len(hits):
+            hits = hits.copy()
+            hits["preset_hits"] = hits["code"].astype(str).map(
+                lambda code: list(preset_by_code.get(code, [])))
         if len(hits) > 500:
             payload["warnings"].append("命中 %d 只，超过 500 只警戒线，选股条件可能过松" % len(hits))
         _guard(t0)
@@ -195,6 +229,7 @@ def run(trade_date=None, skip_backfill=False, backtest=False):
         payload["picks"] = picks
         payload["watch"] = watch
         payload["selection"] = pick_stats
+        payload["preset_resonance"] = _preset_resonance(picks, preset_counts, target)
         _guard(t0)
 
         # ---------------- L6 回填（先补历史，再记今天的账） ----------------
@@ -238,7 +273,7 @@ def report_payload(payload, write=True, backtest=False):
     for key, default in (("picks", []), ("watch", []), ("warnings", []),
                          ("state", {}), ("universe", {}), ("sector_gate", {}),
                          ("snapshot", {}), ("selection", {}), ("backfill", {}),
-                         ("calibration", {}), ("hit_total", 0)):
+                         ("calibration", {}), ("preset_resonance", {}), ("hit_total", 0)):
         payload.setdefault(key, default)
     payload.setdefault("status_text", report.STATUS_CN.get(payload.get("status"), ""))
     if write and payload.get("trade_date"):

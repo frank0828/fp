@@ -131,6 +131,9 @@ def to_item(row):
     hit = row.get("hit_formulas") or []
     if not isinstance(hit, list):
         hit = []
+    preset = row.get("preset_hits")
+    if not isinstance(preset, list):
+        preset = []
     return {
         "code": str(row["code"]),
         "name": str(row["name"]),
@@ -144,6 +147,7 @@ def to_item(row):
         "sector_score": _fmt(row.get("block_score"), 1),
         "sector_tags": row.get("block_tags") or "",
         "formulas": hit,
+        "preset_hits": [str(x) for x in preset],
         "hit_count": int(row.get("hit_count") or 0),
         "dims": {
             "trend": _fmt(row.get("dim_trend"), 1),

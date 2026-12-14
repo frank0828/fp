@@ -8,6 +8,8 @@ daily_update.py 的最后一环（或 `python -m autosel`），这里只负责�
 import json
 import os
 
+from . import snapshot
+
 RESULTS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "autosel_results")
 HISTORY = os.path.join(RESULTS, "history")
@@ -20,6 +22,56 @@ def _read(path):
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+def _enrich_preset(data):
+    """旧版结果（无 preset_hits / preset_resonance）按策略选股快照口径补算。
+
+    新版 autosel 运行时会直接写入这两个字段；对之前落盘的历史结果/未重跑
+    的当日结果，在读取时用面板字段补上，保证页面能看到策略选股预设命中。
+    """
+    if not isinstance(data, dict) or data.get("preset_resonance"):
+        return data
+    date = data.get("trade_date")
+    if not date:
+        return data
+    try:
+        res = snapshot.preset_hits(date)
+    except Exception:  # noqa: BLE001 —— 补算失败不影响主结果
+        return data
+    if not res.get("ok"):
+        return data
+    by_code = res.get("by_code") or {}
+    for key in ("picks", "watch"):
+        for item in data.get(key) or []:
+            code = str(item.get("code") or "")
+            item["preset_hits"] = list(by_code.get(code, []))
+    main_name, five_name = snapshot.PRESET_MAIN, snapshot.PRESET_FIVE
+    picks = data.get("picks") or []
+    groups = {"both": 0, "main": 0, "five": 0}
+    for item in picks:
+        names = set(item.get("preset_hits") or [])
+        has_main = main_name in names
+        has_five = five_name in names
+        if has_main and has_five:
+            groups["both"] += 1
+        elif has_main:
+            groups["main"] += 1
+        elif has_five:
+            groups["five"] += 1
+    market = res.get("market") or {}
+    data["preset_resonance"] = {
+        "date": date,
+        "basis": "按「策略选股」页预设公式前两项同口径直接比对，不依赖情绪状态路由",
+        "market": {main_name: int(market.get(main_name, 0)),
+                   five_name: int(market.get(five_name, 0))},
+        "picks_total": len(picks),
+        "both": groups["both"],
+        "main": groups["main"],
+        "five": groups["five"],
+        "hit_total": groups["both"] + groups["main"] + groups["five"],
+    }
+    return data
 
 
 def meta():
@@ -36,6 +88,7 @@ def latest():
     data = _read(os.path.join(RESULTS, "latest.json"))
     if not data:
         return {"ok": False, "error": "还没有自动选股结果：跑一次每日更新，或 python -m autosel"}
+    data = _enrich_preset(data)
     data["ok"] = True
     return data
 
@@ -48,6 +101,7 @@ def day(date):
     data = _read(os.path.join(HISTORY, key + ".json"))
     if not data:
         return {"ok": False, "error": "没有这一天的结果：%s" % key}
+    data = _enrich_preset(data)
     data["ok"] = True
     return data
 

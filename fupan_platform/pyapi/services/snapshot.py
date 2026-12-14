@@ -37,6 +37,10 @@ BOOL_COLS = [
     'bb_bull', 'gs_zone', 'radar_bull', 'trend_pos_ok', 'org_active',
 ]
 
+# 「策略选股」页预设公式前两项（与 index.html 的 PRESETS、autosel/formulas.py 同口径）
+PRESET_MAIN = '主信号 · 防过热+加速'
+PRESET_FIVE = '五项共振选股'
+
 _lock = threading.Lock()
 META = None
 _META_SIG = None                       # 生成 META 时两个 meta 文件的签名
@@ -44,6 +48,8 @@ _MONTH = {'ym': None, 'sig': None, 'df': None}   # 只留最近一个月，约 1
 _DAYS = {}                             # date -> gzip bytes（单日约 3.4MB）
 _DAYS_ORDER = []
 DAY_CACHE_MAX = 6
+_PRESET_CACHE = {}                     # (date, month_sig) -> preset_hits 结果
+PRESET_CACHE_MAX = 8
 
 
 def _sig(path):
@@ -202,3 +208,60 @@ def day(date, use_cache=True):
             old = _DAYS_ORDER.pop(0)
             _DAYS.pop(old, None)
     return {'ok': True, 'cached': False, 'payload': blob}
+
+
+def preset_hits(date):
+    """按「策略选股」页预设公式前两项给某日全市场打标（供自动选股旧结果补算）。
+
+    条件与 jrsds_xuangu/index.html 的 PRESETS、autosel/formulas.py 逐条一致：
+      五项共振选股：bb_bull=1 & gs_zone=1 & radar_bull=1 & trend_pos_ok=1 & org_active=1
+      主信号 · 防过热+加速：bb_gap<15 & gs_gap<10 & radar_gap>100
+    返回 {'ok': True, 'date', 'market': {公式名: 只数}, 'by_code': {code: [公式名...]}}。
+    """
+    d = _norm(date)
+    if not d:
+        return {'ok': False, 'error': '日期为空'}
+    sig = _month_sig(d[:7])
+    if not sig:
+        return {'ok': False, 'error': '缺少分区：ym=%s' % d[:7]}
+    key = (d, sig)
+    with _lock:
+        if key in _PRESET_CACHE:
+            return _PRESET_CACHE[key]
+    df = _month_frame(d[:7])
+    if df is None:
+        return {'ok': False, 'error': '缺少分区：ym=%s' % d[:7]}
+    dkey = 'dt' if 'dt' in df.columns else 'date'
+    sub = df[df[dkey] == d]
+    if sub.empty:
+        return {'ok': False, 'error': '该日无数据：%s' % d}
+
+    def col(name):
+        if name not in sub.columns:
+            return pd.Series(float('nan'), index=sub.index)
+        return pd.to_numeric(sub[name], errors='coerce')
+
+    five = ((col('bb_bull') == 1) & (col('gs_zone') == 1) & (col('radar_bull') == 1)
+            & (col('trend_pos_ok') == 1) & (col('org_active') == 1))
+    main = (col('bb_gap') < 15) & (col('gs_gap') < 10) & (col('radar_gap') > 100)
+
+    by_code = {}
+    for i, code in enumerate(sub['code'].astype(str).tolist()):
+        hits = []
+        if bool(main.iloc[i]):
+            hits.append(PRESET_MAIN)
+        if bool(five.iloc[i]):
+            hits.append(PRESET_FIVE)
+        if hits:
+            by_code[code] = hits
+    result = {
+        'ok': True,
+        'date': d,
+        'market': {PRESET_MAIN: int(main.sum()), PRESET_FIVE: int(five.sum())},
+        'by_code': by_code,
+    }
+    with _lock:
+        _PRESET_CACHE[key] = result
+        while len(_PRESET_CACHE) > PRESET_CACHE_MAX:
+            _PRESET_CACHE.pop(next(iter(_PRESET_CACHE)))
+    return result

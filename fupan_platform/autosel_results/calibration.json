@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08T18:37:30",
+  "updated_at": "2026-12-12T22:34:19",
   "version": "1.0.0",
   "weights": {
     "主信号 · 防过热+加速": 1.0,
@@ -114,51 +114,150 @@
         "invalidate_rate": 0.25
       }
     },
+    "horizons": {
+      "n": 20,
+      "days": 1,
+      "horizons": {
+        "1": {
+          "n": 20,
+          "win_rate": 1.0,
+          "avg": 0.0527,
+          "median": 0.0421,
+          "best": 0.1234,
+          "worst": 0.0045
+        },
+        "2": {
+          "n": 20,
+          "win_rate": 0.85,
+          "avg": 0.0329,
+          "median": 0.0154,
+          "best": 0.2103,
+          "worst": -0.0113
+        },
+        "3": {
+          "n": 20,
+          "win_rate": 0.9,
+          "avg": 0.0519,
+          "median": 0.0226,
+          "best": 0.3313,
+          "worst": -0.0196
+        },
+        "4": {
+          "n": 20,
+          "win_rate": 0.8,
+          "avg": 0.0414,
+          "median": 0.0247,
+          "best": 0.3391,
+          "worst": -0.0259
+        },
+        "5": {
+          "n": 20,
+          "win_rate": 0.35,
+          "avg": 0.0134,
+          "median": -0.0161,
+          "best": 0.4033,
+          "worst": -0.079
+        }
+      },
+      "run_max_gain": 0.0993,
+      "run_max_dd": -0.0861,
+      "by_date": [
+        {
+          "date": "2026-11-27",
+          "n": 20,
+          "horizons": {
+            "1": {
+              "n": 20,
+              "win_rate": 1.0,
+              "avg": 0.0527,
+              "median": 0.0421,
+              "best": 0.1234,
+              "worst": 0.0045
+            },
+            "2": {
+              "n": 20,
+              "win_rate": 0.85,
+              "avg": 0.0329,
+              "median": 0.0154,
+              "best": 0.2103,
+              "worst": -0.0113
+            },
+            "3": {
+              "n": 20,
+              "win_rate": 0.9,
+              "avg": 0.0519,
+              "median": 0.0226,
+              "best": 0.3313,
+              "worst": -0.0196
+            },
+            "4": {
+              "n": 20,
+              "win_rate": 0.8,
+              "avg": 0.0414,
+              "median": 0.0247,
+              "best": 0.3391,
+              "worst": -0.0259
+            },
+            "5": {
+              "n": 20,
+              "win_rate": 0.35,
+              "avg": 0.0134,
+              "median": -0.0161,
+              "best": 0.4033,
+              "worst": -0.079
+            }
+          },
+          "run_max_gain": 0.0993,
+          "run_max_dd": -0.0861,
+          "invalidate_rate": 0.25
+        }
+      ]
+    },
     "sample": 20
   },
   "baseline": {
-    "trade_date": "2026-12-02",
-    "score": 72.8,
+    "trade_date": "2026-12-11",
+    "score": 47.7,
     "state": "diverge",
     "subs": [
       {
         "key": "limit_up",
         "name": "涨停家数",
         "weight": 0.25,
-        "raw": 84.0,
-        "pct": 78.0,
+        "raw": 58.0,
+        "pct": 44.4,
         "inverted": false
       },
       {
         "key": "premium",
         "name": "昨涨停溢价",
         "weight": 0.3,
-        "raw": 2.96,
-        "pct": 78.0,
+        "raw": 1.82,
+        "pct": 56.0,
         "inverted": false
       },
       {
         "key": "height",
         "name": "连板高度",
         "weight": 0.2,
-        "raw": 5.0,
-        "pct": 74.4,
+        "raw": 3.0,
+        "pct": 23.2,
         "inverted": false
       },
       {
         "key": "breadth",
         "name": "市场广度",
         "weight": 0.15,
-        "raw": 68.22,
-        "pct": 76.0,
+        "raw": 52.41,
+        "pct": 59.2,
         "inverted": false
       },
       {
         "key": "broken",
         "name": "炸板率(反向)",
         "weight": 0.1,
-        "raw": 49.38,
-        "pct": 63.6,
+        "raw": 43.14,
+        "pct": 36.8,
         "inverted": true
       }
     ]

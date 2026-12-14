@@ -144,22 +144,38 @@ def write_csv(path, picks):
         writer.writerows(_csv_rows(picks))
 
 
+def _preset_label(item):
+    """推荐名单每只票命中「策略选股」预设公式的短标签。"""
+    names = set(item.get("preset_hits") or [])
+    main_name, five_name = config.RESONANCE_NAMES
+    has_main = main_name in names
+    has_five = five_name in names
+    if has_main and has_five:
+        return "双公式"
+    if has_main:
+        return "主信号"
+    if has_five:
+        return "五项共振"
+    return "—"
+
+
 def _picks_table(picks, empty_text):
     if not picks:
         return '<div class="empty">%s</div>' % _esc(empty_text)
     parts = ['<table><tr><th>级别</th><th>代码</th><th>名称</th><th>总分</th><th>收盘</th>'
-             '<th>涨跌</th><th>主板块</th><th>命中公式</th><th>失效条件</th></tr>']
+             '<th>涨跌</th><th>主板块</th><th>命中公式</th><th>预设公式</th><th>失效条件</th></tr>']
     for item in picks:
         dims = item.get("dims") or {}
         grade = item.get("grade") or "C"
         parts.append(
             "<tr><td class='tag%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
             "<td>%s</td><td>%s <span class='mini'>%s</span></td><td class='mini'>%s</td>"
-            "<td class='mini'>%s</td></tr>" % (
+            "<td class='mini'>%s</td><td class='mini'>%s</td></tr>" % (
                 grade, GRADE_CN.get(grade, grade), _esc(item["code"]), _esc(item["name"]),
                 item.get("score"), item.get("close"), item.get("pct_chg"),
                 _esc(item.get("sector") or "—"), item.get("sector_score") or "",
-                _esc("/".join(item.get("formulas") or [])), _esc(item.get("invalidate_if"))))
+                _esc("/".join(item.get("formulas") or [])),
+                _esc(_preset_label(item)), _esc(item.get("invalidate_if"))))
     parts.append("</table>")
     return "".join(parts)
 
@@ -282,15 +298,18 @@ MD_HEADER = ["代码", "名称", "级别", "总分", "收盘", "涨跌%", "换�
 
 
 def resonance_groups(payload):
-    """把推荐名单按公式命中情况拆成三组：双共振 / 仅主信号 / 仅五项共振。
+    """把推荐名单按预设公式命中情况拆成三组：双共振 / 仅主信号 / 仅五项共振。
 
-    只读 payload["picks"] 里已经写好的 formulas，不重算条件 —— 名单本身已过
-    洗池、板块前置与打分约束，重算会和出单口径打架。
+    新结果直接读每只票的 preset_hits（L3 按策略选股页预设公式同口径算好，
+    不受情绪路由限制）；旧结果没有该字段时退回用命中公式（formulas）判断。
     """
     groups = {"both": [], "main": [], "five": []}
     main_name, five_name = config.RESONANCE_NAMES
     for item in payload.get("picks") or []:
-        names = set(item.get("formulas") or [])
+        if "preset_hits" in item:
+            names = set(item.get("preset_hits") or [])
+        else:
+            names = set(item.get("formulas") or [])
         has_main = main_name in names
         has_five = five_name in names
         if has_main and has_five:
@@ -330,27 +349,28 @@ def resonance_markdown(payload):
     state = payload.get("state") or {}
     route = payload.get("route") or []
     main_name, five_name = config.RESONANCE_NAMES
+    summary = payload.get("preset_resonance") or {}
+    market = summary.get("market") or {}
 
     lines = [
         "# 公式共振清单 · %s" % (payload.get("trade_date") or "—"),
         "",
-        "> 口径：从「每日自动选股」当日推荐名单（%d 只）里，挑出命中「%s」和/或「%s」的股票。"
-        % (len(picks), main_name, five_name),
-        "> 这两个公式与「策略选股」页（`/xuangu/`）的预设公式是同一套条件，命中口径完全一致。",
-        "> 它们只在**进攻期**路由里运行；非进攻期本清单为空属正常，不代表选股出问题。",
+        "> 口径：从「每日自动选股」当日推荐名单（%d 只）里，挑出满足「策略选股」页预设公式"
+        "前两项（「%s」「%s」）的股票。" % (len(picks), main_name, five_name),
+        "> 这两个公式与「策略选股」页（`/xuangu/`）的预设条件是同一套字段，命中口径完全一致；",
+        "> 本清单按全市场快照字段直接比对，**不受情绪状态路由限制**（非进攻期也会列出命中的票）。",
         "",
         "情绪温度 %s ｜ %s ｜ 置信度 %s ｜ 本次路由公式 %s" % (
             state.get("score") or "—", state.get("state_cn") or "—",
             state.get("confidence") or "—", " / ".join(route) or "—"),
         "",
     ]
-    # 非进攻期这两个公式根本不跑，先说清楚，免得空清单被当成选股出故障
-    if not any(name in route for name in config.RESONANCE_NAMES):
-        lines.append("> ⚠ 本次路由公式不含「%s」「%s」（非进攻期），清单为空属正常。"
-                     % (main_name, five_name))
+    if market:
+        lines.append("全市场命中：%s %s 只、%s %s 只（与策略选股页同口径）" % (
+            five_name, market.get(five_name, 0), main_name, market.get(main_name, 0)))
         lines.append("")
     lines.extend([
-        "**名单 %d 只 → 命中这两个公式 %d 只**：" % (len(picks), total),
+        "**名单 %d 只 → 命中这两个预设公式 %d 只**：" % (len(picks), total),
         "",
         "| 分组 | 只数 |",
         "|---|---|",
@@ -380,17 +400,20 @@ def _resonance_card(payload):
     """latest.html 里的共振清单卡片（与 resonance/*.md 同一份口径）。"""
     groups = resonance_groups(payload)
     total = sum(len(rows) for rows in groups.values())
-    route = payload.get("route") or []
     main_name, five_name = config.RESONANCE_NAMES
+    summary = payload.get("preset_resonance") or {}
+    market = summary.get("market") or {}
     parts = [
-        "<p class='sub'>推荐名单 %d 只 → 命中「%s」和/或「%s」 %d 只 ｜ "
+        "<p class='sub'>推荐名单 %d 只 → 命中「%s」和/或「%s」"
+        "（策略选股页预设口径直接比对，不受情绪路由限制） %d 只 ｜ "
         "双公式 %d、仅主信号 %d、仅五项共振 %d</p>" % (
             len(payload.get("picks") or []), _esc(main_name), _esc(five_name), total,
             len(groups["both"]), len(groups["main"]), len(groups["five"])),
     ]
-    if not any(name in route for name in config.RESONANCE_NAMES):
-        parts.append("<div class='empty'>本次路由公式不含这两个公式（非进攻期），清单为空属正常。</div>")
-        return "".join(parts)
+    if market:
+        parts.append("<p class='sub'>全市场命中：%s %s 只、%s %s 只（与策略选股页同口径）</p>" % (
+            _esc(five_name), market.get(five_name, 0),
+            _esc(main_name), market.get(main_name, 0)))
     for key, title in RESONANCE_TITLES:
         parts.append("<h3 style='font-size:13px;color:#cfd5e4;margin:14px 0 6px'>%s · %d 只</h3>"
                      % (_esc(title), len(groups[key])))
