@@ -191,7 +191,34 @@ tbody tr:hover{background:var(--panel2)}
   .split-side{flex-basis:auto; width:100%}
 }
 @media(max-width:900px){.side{width:146px;flex-basis:146px}.page{padding:8px}.chart-navigation{flex-wrap:wrap}.chart-navigation input{width:100%}.chart-quote{font-size:11px}}
-
+/* ---------- 个股分析 ---------- */
+.st-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.st-bar .kinput{width:220px;height:26px}
+.st-recent{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.st-chip{display:inline-block;padding:1px 7px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);font-size:11px;cursor:pointer}
+.st-chip:hover{color:var(--hi);border-color:var(--brand)}
+.st-verdict{display:inline-block;padding:3px 14px;border-radius:2px;font-size:20px;font-weight:700;line-height:1.3;border:1px solid var(--line2)}
+.st-tag{display:inline-block;padding:0 6px;margin-right:4px;border:1px solid var(--line2);border-radius:2px;font-size:11px;color:var(--text);background:var(--panel2)}
+.st-tag.up{border-color:var(--up);color:var(--up)}
+.st-tag.down{border-color:var(--down);color:var(--down)}
+.st-tag.warn{border-color:var(--accent);color:var(--accent)}
+.st-tag.ok{border-color:var(--ok);color:var(--ok)}
+.st-ul{margin:4px 0 0;padding-left:18px;line-height:1.8}
+.st-ul li{color:var(--text)}
+.st-warn-li li{color:#e6b86a}
+.st-card-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.st-big{font-size:24px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.st-mini{color:var(--muted);font-size:11px}
+.st-lines{white-space:pre-wrap;line-height:1.85;color:var(--text);font-size:13px}
+.st-ai-text{white-space:pre-wrap;line-height:1.85;color:var(--text);font-size:13px;background:var(--input);border:1px solid var(--line);padding:10px 12px}
+.st-signal{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border:1px solid var(--line2);border-radius:2px;font-size:11px;cursor:help;background:var(--panel2)}
+.st-signal.bull{border-color:var(--up);color:var(--up)}
+.st-signal.bear{border-color:var(--down);color:var(--down)}
+.st-alert{color:var(--accent)}
+.st-kv2{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px 14px}
+.st-kv2>div{color:var(--muted);font-size:11px}
+.st-kv2>div>b{display:block;color:var(--hi);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+.st-sec{overflow:auto;max-height:280px}
 </style>
 </head>
 <body>
@@ -224,6 +251,7 @@ tbody tr:hover{background:var(--panel2)}
 <script src="yinyangpu.js"></script>
 <script src="dailyjob.js"></script>
 <script src="autosel.js"></script>
+<script src="stock.js"></script>
 <script src="serverctl.js"></script>
 <script src="app.js"></script>
 </body>

@@ -104,7 +104,8 @@
       var five = '趋' + num(dims.trend, 0) + '/量' + num(dims.volume, 0) + '/位' + num(dims.position, 0) +
         '/板' + num(dims.sector, 0) + '/挤' + num(dims.crowd, 0);
       h += '<tr><td><b>' + esc(GRADE_CN[it.grade] || it.grade || '') + '</b></td>';
-      h += '<td>' + esc(it.code) + '</td><td>' + esc(it.name) + '</td>';
+            h += '<td><a class="klink as-jump" data-code="' + esc(it.code) + '" title="个股综合分析">' + esc(it.code) + '</a></td>' +
+              '<td><a class="klink as-jump" data-code="' + esc(it.code) + '" title="个股综合分析">' + esc(it.name) + '</a></td>';
       h += '<td><b>' + num(it.score, 1) + '</b></td><td>' + num(it.close, 2) + '</td>';
       h += '<td class="' + sgn(it.pct_chg) + '">' + num(it.pct_chg, 2) + '</td>';
       h += '<td>' + num(it.turnover_rate, 1) + '</td><td>' + num(it.amount_yi, 2) + '</td>';
@@ -544,6 +545,11 @@
     h += '</div>';
     main.innerHTML = h;
 
+    main.onclick = function (e) {
+      var a = e.target.closest('.as-jump');
+      if (!a) return;
+      location.hash = '#/stock?code=' + a.dataset.code;
+    };
     var btn = document.getElementById('as-refresh');
     if (btn) btn.onclick = function () { window.pageAutosel(); };
     var sel = document.getElementById('as-date');

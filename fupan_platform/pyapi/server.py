@@ -13,7 +13,7 @@ import time
 from flask import Flask, Response, jsonify, request
 
 from . import bootstrap, EXTERNAL_DATA_ROOT, db
-from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel, freshness
+from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel, freshness, stock_analysis, ai_llm
 from .services.scan import Busy
 
 APP_VERSION = '1.0'
@@ -91,6 +91,7 @@ INDEX_HTML = """<!doctype html>
   <li><code>GET /techsel/*</code> · <code>/northsel/*</code> · <code>/starsky/*</code> 选股任务</li>
   <li><code>GET /pattern/*</code> · <code>/yinyangpu/*</code> · <code>/bkhot/*</code></li>
   <li><code>GET /rt/daily</code> · <code>GET /rt/bars?code=</code> 实时日线</li>
+  <li><code>GET /stock/analyze?code=&amp;date=</code> 单股综合分析 · <code>GET /stock/ai/providers</code> · <code>POST /stock/ai</code> AI 点评</li>
 </ul>
 <h2>预警 / 统计</h2>
 <ul>
@@ -541,6 +542,26 @@ def rt_daily():
 @app.get('/rt/bars')
 def rt_bars():
     return call(rt.bars, arg('code', ''), arg('limit', 250))
+
+
+# ---------- 单股综合分析（聚合 + 规则引擎 + AI 点评） ----------
+
+@app.get('/stock/analyze')
+def stock_analyze():
+    return call(stock_analysis.analyze, arg('code', ''), arg('date'))
+
+
+@app.get('/stock/ai/providers')
+def stock_ai_providers():
+    return call(ai_llm.providers)
+
+
+@app.post('/stock/ai')
+def stock_ai():
+    b = body()
+    return call(stock_analysis.ai_analyze, b.get('code', ''),
+                b.get('provider') or None, b.get('model') or None,
+                b.get('mode') or 'summary', b.get('question'), b.get('date'))
 
 
 def _port_in_use(host, port):

@@ -12,6 +12,7 @@
 import glob
 import gzip
 import json
+import math
 import os
 import threading
 import time
@@ -50,6 +51,8 @@ _DAYS_ORDER = []
 DAY_CACHE_MAX = 6
 _PRESET_CACHE = {}                     # (date, month_sig) -> preset_hits 结果
 PRESET_CACHE_MAX = 8
+_ROW_CACHE = {}                        # (date, code) -> stock_row 结果（不缓存 None 之外的键）
+ROW_CACHE_MAX = 64
 
 
 def _sig(path):
@@ -144,6 +147,7 @@ def _month_frame(ym):
         _MONTH['df'] = df
         _DAYS.clear()
         del _DAYS_ORDER[:]
+        _ROW_CACHE.clear()
     return df
 
 
@@ -265,3 +269,121 @@ def preset_hits(date):
         while len(_PRESET_CACHE) > PRESET_CACHE_MAX:
             _PRESET_CACHE.pop(next(iter(_PRESET_CACHE)))
     return result
+
+
+def _clean_val(v):
+    """numpy 标量 / NaN 归一化成 JSON 友好的 Python 值；NaN 返回 None。"""
+    if v is None:
+        return None
+    if hasattr(v, 'item'):
+        try:
+            v = v.item()
+        except Exception:
+            pass
+    if isinstance(v, float) and math.isnan(v):
+        return None
+    if not isinstance(v, (int, float, str, bool)):
+        try:
+            if pd.isna(v):
+                return None
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+    return v
+
+
+def stock_row(date, code):
+    """某只股票在某日面板截面的一行（字段名与 day() 的 v 一致，bool→1/0，NaN 省略）。
+
+    单股分析只取一行字段，不经过 day() 的整日 gzip 序列化（约 8MB）。
+    面板不存在 / 该日无截面 / 该股不在该日 时返回 None。
+    """
+    d = _norm(date)
+    code = str(code or '').strip()
+    if not d or len(code) != 6:
+        return None
+    m = meta()
+    if not m.get('ok') or d not in (m.get('dates') or []):
+        return None
+    key = (d, code)
+    with _lock:
+        if key in _ROW_CACHE:
+            return _ROW_CACHE[key]
+    df = _month_frame(d[:7])
+    if df is None:
+        return None
+    dkey = 'dt' if 'dt' in df.columns else 'date'
+    sub = df[(df[dkey] == d) & (df['code'].astype(str) == code)]
+    row = None
+    if not sub.empty:
+        rec = sub.iloc[0].to_dict()
+        for k in ('code', 'name', 'date', 'dt'):
+            rec.pop(k, None)
+        out = {}
+        for k, v in rec.items():
+            if k in BOOL_COLS:
+                try:
+                    fv = float(v)
+                    out[k] = None if math.isnan(fv) else (1 if fv != 0 else 0)
+                except (TypeError, ValueError):
+                    out[k] = 1 if v else 0
+                continue
+            cv = _clean_val(v)
+            if cv is not None:
+                out[k] = cv
+        out = {k: v for k, v in out.items() if v is not None}
+        row = out
+    with _lock:
+        _ROW_CACHE[key] = row
+        while len(_ROW_CACHE) > ROW_CACHE_MAX:
+            _ROW_CACHE.pop(next(iter(_ROW_CACHE)))
+    return row
+
+
+def pick_rows(date, cols, codes=None):
+    """某日截面按指定列取多只股票（{code: {col: val}}），供板块同侪统计。
+
+    codes 为 None 取全市场（谨慎：全市场约 5700 行 × 少量列仍很轻）；
+    面板缺失或无该日时返回 {}。
+    """
+    d = _norm(date)
+    if not d:
+        return {}
+    m = meta()
+    if not m.get('ok') or d not in (m.get('dates') or []):
+        return {}
+    df = _month_frame(d[:7])
+    if df is None:
+        return {}
+    dkey = 'dt' if 'dt' in df.columns else 'date'
+    sub = df[df[dkey] == d]
+    if sub.empty:
+        return {}
+    if codes is not None:
+        wanted = {str(c) for c in codes}
+        sub = sub[sub['code'].astype(str).isin(wanted)]
+    keep = [c for c in cols if c in sub.columns]
+    if 'code' not in sub.columns:
+        return {}
+    out = {}
+    for rec in sub[['code'] + keep].to_dict('records'):
+        code = str(rec.pop('code'))
+        out[code] = {k: _clean_val(v) for k, v in rec.items() if _clean_val(v) is not None}
+    return out
+
+
+def limit_up_codes(date):
+    """某日面板截面里 is_limit_up=1 的股票代码集合。"""
+    d = _norm(date)
+    m = meta()
+    if not d or not m.get('ok') or d not in (m.get('dates') or []):
+        return set()
+    df = _month_frame(d[:7])
+    if df is None or 'is_limit_up' not in df.columns:
+        return set()
+    dkey = 'dt' if 'dt' in df.columns else 'date'
+    sub = df[df[dkey] == d]
+    if sub.empty:
+        return set()
+    vals = pd.to_numeric(sub['is_limit_up'], errors='coerce')
+    return set(sub.loc[vals == 1, 'code'].astype(str).tolist())

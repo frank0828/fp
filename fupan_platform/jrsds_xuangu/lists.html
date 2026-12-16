@@ -245,7 +245,8 @@ function __lhMain(){
         '<td>' + (r.close === null ? '—' : r.close.toFixed(2)) + '</td>' +
         '<td class="' + cls + '">' + (r.pct === null ? '—' : r.pct.toFixed(2) + '%') + '</td>' +
         '<td class="dim">' + (r.at ? new Date(r.at).toLocaleDateString('zh-CN') : '—') + '</td>' +
-        '<td><span class="del" data-del="' + esc(r.code) + '">移除</span></td>' +
+        '<td><span class="analyze rlink" data-analyze="' + esc(r.code) + '">分析</span>　' +
+                  '<span class="del" data-del="' + esc(r.code) + '">移除</span></td>' +
         '</tr>';
     });
     h += '</tbody></table>';
@@ -354,6 +355,15 @@ function __lhMain(){
     });
 
     document.getElementById('tablewrap').addEventListener('click', function(e){
+      var an = e.target.closest('.analyze');
+      if (an){
+        var code = an.dataset.analyze;
+        try {
+          if (window.parent && window.parent !== window) window.parent.location.hash = '#/stock?code=' + code;
+          else location.href = '/#/stock?code=' + code;
+        } catch (err) { /* 跨域忽略 */ }
+        return;
+      }
       var del = e.target.closest('.del');
       if (del){
         if (confirm('从列表移除 ' + del.dataset.del + '？')) removeCode(del.dataset.del);

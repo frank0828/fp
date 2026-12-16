@@ -305,7 +305,8 @@
         '<td class="dim">' + esc(r.at ? new Date(r.at).toLocaleString('zh-CN') : '—') + '</td>' +
         '<td class="wnote" data-c="' + esc(r.code) + '" style="cursor:text;color:' + (note ? 'var(--text)' : 'var(--muted)') + '">' +
         (note ? esc(note) : '点击添加') + '</td>' +
-        '<td><a class="klink" data-c="' + esc(r.code) + '" style="cursor:pointer">看K线</a>　' +
+        '<td><a class="klink wanaly" data-c="' + esc(r.code) + '" style="cursor:pointer" title="个股综合分析">分析</a>　' +
+        '<a class="klink" data-c="' + esc(r.code) + '" style="cursor:pointer">看K线</a>　' +
         '<a class="wdel" data-c="' + esc(r.code) + '" style="cursor:pointer">删除</a></td>' +
         '</tr>';
     });
@@ -381,6 +382,8 @@
       }
       var nm = e.target.closest('.wname');
       if (nm) { openKline(nm.dataset.c); return; }
+      var an = e.target.closest('.wanaly');
+      if (an) { location.hash = '#/stock?code=' + an.dataset.c; return; }
       var kl = e.target.closest('.klink');
       if (kl) { openKline(kl.dataset.c); return; }
       var del = e.target.closest('.wdel');

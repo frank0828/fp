@@ -286,7 +286,8 @@
 
     h += '<div class="kbar">';
     h += '<input id="ccode" class="kinput" list="csymbols" aria-label="股票代码或名称" placeholder="代码 / 名称" value="' + esc(S.code) + '"><datalist id="csymbols"></datalist>';
-    h += '<button class="btn" id="cgo">加载</button><button class="btn" id="cprev" title="上一只 (PageUp)">上一只</button><button class="btn" id="cnext" title="下一只 (PageDown)">下一只</button>';
+        h += '<button class="btn" id="cgo">加载</button><button class="btn" id="cprev" title="上一只 (PageUp)">上一只</button><button class="btn" id="cnext" title="下一只 (PageDown)">下一只</button>';
+        h += '<button class="btn" id="canalyze" title="个股综合分析（超短线/打板视角）">综合分析</button>';
     h += '<span id="cnavctx" class="dim" style="margin-left:8px;font-size:12px"></span>';
     h += '<span class="ksep"></span><span class="dim">周期</span>';
     Object.keys(PERIOD_LABEL).forEach(function (p) {
@@ -1226,6 +1227,13 @@
 
   function bind() {
     document.getElementById('cgo').onclick = function () { load(); };
+        var ca = document.getElementById('canalyze');
+        if (ca) ca.onclick = function () {
+          var val = String((document.getElementById('ccode') || {}).value || '').trim();
+          var m = val.match(/^\d{6}/);
+          var code = m ? m[0] : S.code;
+          if (/^\d{6}$/.test(String(code || ''))) location.hash = '#/stock?code=' + code;
+        };
     document.getElementById('ccode').onkeydown = function (e) { if (e.key === 'Enter') load(); };
     document.getElementById('ccode').oninput = function (e) {
       var query = e.target.value.trim();

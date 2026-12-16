@@ -79,7 +79,9 @@
   .fav{height:20px;padding:0 10px;background:var(--panel2);border:1px solid var(--line2);color:var(--accent);font-size:11px}
   .fav:hover{border-color:var(--accent)}
   th.idx,td.idx{width:44px;text-align:center;color:var(--muted)}
-  th.op,td.op{width:58px;text-align:center}
+  th.op,td.op{width:78px;text-align:center}
+  .anlink{color:var(--link);cursor:pointer}
+  .anlink:hover{color:var(--hi);text-decoration:underline}
   .addself{color:var(--link);cursor:pointer}
   .addself:hover{color:var(--hi);text-decoration:underline}
   .klink{color:var(--link);cursor:pointer;text-decoration:none}
@@ -622,7 +624,8 @@ function __xqMain(){
     var body = rows.slice(0, 300).map(function(s, si){
       var tr = '<tr><td class="idx">'+(si+1)+'</td>' +
         '<td class="op"><a class="addself" data-c="'+s.code+'" data-n="'+esc(s.name)+'">加自选</a> ' +
-        '<a class="addlist" data-c="'+s.code+'">＋列表</a></td>' +
+        '<a class="addlist" data-c="'+s.code+'">＋列表</a> ' +
+        '<a class="anlink" data-c="'+s.code+'" title="个股综合分析">分析</a></td>' +
         '<td><a class="klink" data-c="'+s.code+'" data-n="'+esc(s.name)+'">'+s.code+'</a></td>' +
         '<td><a class="klink" data-c="'+s.code+'" data-n="'+esc(s.name)+'">'+esc(s.name)+'</a></td>';
       cols.forEach(function(id){
@@ -1670,6 +1673,15 @@ function __xqMain(){
   });
 
   document.getElementById('tablewrap').addEventListener('click', function(e){
+    var an = e.target.closest('.anlink');
+    if (an){
+      var ac = an.dataset.c;
+      try {
+        if (window.parent && window.parent !== window){ window.parent.location.hash = '#/stock?code=' + ac; }
+        else { location.href = '/#/stock?code=' + ac; }
+      } catch (err) { /* 跨域时忽略 */ }
+      return;
+    }
     var k = e.target.closest('.klink');
     if (k){
       var code = k.dataset.c;
