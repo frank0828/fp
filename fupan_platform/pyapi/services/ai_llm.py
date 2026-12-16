@@ -239,6 +239,19 @@ def _looks_english(text):
     return cjk < 10 and words >= 8
 
 
+def _provider_tuning(spec, model):
+    """官方 MiniMax 推理模型兼容参数：M3 关闭思考直接作答；M4/M3.1 降低思考深度。"""
+    host = str((spec or {}).get('base_url') or '').lower()
+    m = str(model or '').strip().lower()
+    if 'minimax' not in host or not m.startswith('minimax-'):
+        return {}
+    if m == 'minimax-m3':
+        return {'thinking': {'type': 'disabled'}}
+    if m.startswith('minimax-m4') or m.startswith('minimax-m3.1'):
+        return {'reasoning_effort': 'low'}
+    return {}
+
+
 def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, timeout=60,
          require_chinese=False):
     """调用 OpenAI 兼容 chat/completions。失败返回 {ok: False, error}，不抛异常。
@@ -266,6 +279,7 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
         "max_tokens": int(max_tokens),
         "stream": False,
     }
+    payload.update(_provider_tuning(spec, use_model))
     headers = {
         "Authorization": "Bearer %s" % spec["key"],
         "Content-Type": "application/json",
@@ -303,10 +317,15 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
             # 推理模型把 max_tokens 全花在思考上（content 非空但只有 <think>），或 content 为空只有 reasoning_content；
             # 加大预算重试一次，再不行就明确报错，不把英文思考过程当正式回答返回。
             think_only = (raw_content.strip() != "") or (reasoning.strip() != "")
-            if not think_retried and think_only and tokens < 4096:
+            if not think_retried and think_only:
                 think_retried = True
-                tokens = min(max(tokens * 3, 2048), 4096)
-                continue
+                # 官方 MiniMax-M3：直接改为关闭 thinking 重试（比堆 max_tokens 更快更省）
+                if str(use_model).strip().lower() == 'minimax-m3' and 'thinking' not in payload:
+                    payload['thinking'] = {'type': 'disabled'}
+                    continue
+                if tokens < 8192:
+                    tokens = min(max(tokens * 3, 2048), 8192)
+                    continue
             if think_only:
                 return {"ok": False, "provider": spec["name"],
                         "error": "模型只返回了思考过程，未给出正式回答（请重试；或到「运维 → AI 配置」改用非推理模型）"}
@@ -612,6 +631,7 @@ def test_provider(payload=None):
         'max_tokens': 16,
         'stream': False,
     }
+    body.update(_provider_tuning({'base_url': base_url}, model))
     headers = {
         'Authorization': 'Bearer %s' % key,
         'Content-Type': 'application/json',
