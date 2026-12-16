@@ -660,6 +660,52 @@ def run_autosel(root, trade_date, status):
         return None
 
 
+def send_autosel_email(result, status):
+    """把自动选股结果发邮件给配置的收件人（每日更新最后一环之后）。
+
+    邮件通知未启用 / 未配置时记 skipped；发送失败只告警并写入 status，
+    绝不影响本轮数据更新。
+    """
+    try:
+        from pyapi.services import autosel_mail
+        if result is None:
+            info = status.get("autosel") or {}
+            payload = {
+                "trade_date": info.get("trade_date"),
+                "status": "error",
+                "status_text": "执行失败",
+                "error": info.get("error") or info.get("reason") or "自动选股执行失败",
+                "picks": [],
+                "watch": [],
+                "state": {},
+            }
+        else:
+            payload = result
+        logging.info("准备发送自动选股邮件通知")
+        res = autosel_mail.send_report(payload)
+        if res.get("skipped"):
+            status["mail"] = {"status": "skipped", "reason": res.get("reason")}
+            logging.info("跳过自动选股邮件通知：%s", res.get("reason"))
+        elif res.get("ok"):
+            status["mail"] = {
+                "status": "sent",
+                "to": res.get("to"),
+                "subject": res.get("subject"),
+                "elapsed": res.get("elapsed"),
+            }
+            logging.info("自动选股邮件已发送：%s（耗时 %ss）",
+                         res.get("subject"), res.get("elapsed"))
+        else:
+            status["mail"] = {"status": "error", "error": res.get("error")}
+            logging.warning("自动选股邮件发送失败（不影响本轮数据更新）：%s", res.get("error"))
+        return res
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("自动选股邮件通知失败（不影响本轮数据更新）：%s", exc)
+        logging.debug(traceback.format_exc())
+        status["mail"] = {"status": "error", "error": str(exc)}
+        return None
+
+
 def refresh_yinyangpu(status):
     """重算阴阳谱，把结果刷到当前日线的最新交易日。
 
@@ -758,8 +804,10 @@ def main():
                 # 重算产物后目录里已经是新数据，自动选股跟着重跑一次
                 if args.skip_autosel:
                     status["autosel"] = {"status": "skipped"}
+                    status["mail"] = {"status": "skipped", "reason": "按参数跳过自动选股"}
                 else:
-                    run_autosel(root, None, status)
+                    autosel_result = run_autosel(root, None, status)
+                    send_autosel_email(autosel_result, status)
                 status["ok"] = True
                 logging.info("构建产物重算完成")
                 return 0
@@ -826,8 +874,10 @@ def main():
             if args.skip_autosel:
                 logging.warning("按参数跳过自动选股")
                 status["autosel"] = {"status": "skipped"}
+                status["mail"] = {"status": "skipped", "reason": "按参数跳过自动选股"}
             else:
-                run_autosel(root, dates[-1], status)
+                autosel_result = run_autosel(root, dates[-1], status)
+                send_autosel_email(autosel_result, status)
             status["ok"] = True
             logging.info("每日更新和全部参数计算完成")
     except Timeout:

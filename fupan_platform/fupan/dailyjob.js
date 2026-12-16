@@ -3,7 +3,8 @@
 (function () {
   'use strict';
 
-  var S = { d: null, auto: null, autoErr: '', autoErrKind: '', busy: false, msg: '', poll: null, logAtBottom: true };
+  var S = { d: null, auto: null, autoErr: '', autoErrKind: '', busy: false, msg: '', poll: null, logAtBottom: true,
+    mail: null, mailErr: '', mailErrKind: '', mailMsg: '', mailMsgKind: 'ok', mailBusy: false };
   var FR = { d: null, err: '' };
   var active = false;
 
@@ -55,6 +56,35 @@
     h += '<div class="kv" id="dj-auto-kv"><div>状态<b>加载中…</b></div></div>';
     h += '<div id="dj-auto-body" style="margin-top:8px"></div>';
     h += '<div class="dim" id="dj-auto-note" style="margin-top:8px;font-size:11px;line-height:1.8"></div>';
+    h += '</div>';
+    h += '</div>';
+    h += '<div class="row" style="margin-bottom:10px">';
+    h += '<div class="card" style="flex:1;min-width:460px">';
+    h += '<h3>邮件通知 <em>每日更新完成后自动发送自动选股结果</em></h3>';
+    h += '<div class="ai-head">';
+    h += '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="dj-mail-en"> 启用邮件通知</label>';
+    h += '<span id="dj-mail-state" class="dim">加载中…</span>';
+    h += '</div>';
+    h += '<div class="ai-grid">';
+    h += '<label>SMTP 服务器<input class="kinput" id="dj-mail-host" placeholder="smtp.qq.com"></label>';
+    h += '<label>SMTP 端口<input class="kinput" id="dj-mail-port" placeholder="465"></label>';
+    h += '<label>加密方式<select class="kinput" id="dj-mail-sec">' +
+      '<option value="auto">自动（465→SSL，587→STARTTLS）</option>' +
+      '<option value="ssl">SSL（常用 465）</option>' +
+      '<option value="starttls">STARTTLS（常用 587）</option>' +
+      '<option value="none">不加密</option></select></label>';
+    h += '<label>SMTP 用户名（发件邮箱）<input class="kinput" id="dj-mail-user" placeholder="xxx@qq.com"></label>';
+    h += '<label>密码 / 授权码<input class="kinput" type="password" id="dj-mail-pwd" autocomplete="new-password"></label>';
+    h += '<label>发件人邮箱（可选，默认同用户名）<input class="kinput" id="dj-mail-from" placeholder="xxx@qq.com"></label>';
+    h += '<label>收件人邮箱（多个用逗号分隔）<input class="kinput" id="dj-mail-to" placeholder="you@example.com"></label>';
+    h += '</div>';
+    h += '<div class="ai-actions">';
+    h += '<button class="btn" id="dj-mail-save">保存</button>';
+    h += '<button class="btn" id="dj-mail-test">测试发送</button>';
+    h += '<button class="btn" id="dj-mail-send">发送最新结果</button>';
+    h += '<span class="ai-res dim" id="dj-mail-msg"></span>';
+    h += '</div>';
+    h += '<div class="dim" id="dj-mail-note" style="margin-top:8px;font-size:11px;line-height:1.8"></div>';
     h += '</div>';
     h += '</div>';
     h += '<div class="row" style="margin-bottom:10px">';
@@ -268,6 +298,126 @@
     if (note) note.innerHTML = esc(d.note || '');
   }
 
+  // ---------- 邮件通知配置（每日更新完成后发送自动选股结果） ----------
+  function setInputVal(id, v) {
+    var el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = v == null ? '' : v;
+  }
+
+  function renderMail() {
+    var en = document.getElementById('dj-mail-en');
+    if (!en) return;
+    var stateEl = document.getElementById('dj-mail-state');
+    var noteEl = document.getElementById('dj-mail-note');
+    var msgEl = document.getElementById('dj-mail-msg');
+    var pwdEl = document.getElementById('dj-mail-pwd');
+    if (msgEl) {
+      msgEl.innerHTML = S.mailMsg
+        ? '<span style="color:' + (S.mailMsgKind === 'err' ? 'var(--up)' : 'var(--ok)') + '">' + esc(S.mailMsg) + '</span>'
+        : '';
+    }
+    if (S.mailErr) {
+      var stale = S.mailErrKind === 'stale';
+      if (stateEl) stateEl.innerHTML = '<span style="color:var(--up)">接口不可用</span>';
+      if (noteEl) {
+        noteEl.innerHTML = stale
+          ? '<span style="color:var(--accent)">HTTP 404：pyapi 还是更新代码之前启动的那个进程</span>（新接口只在进程启动时注册）。<br>' +
+            '修：左侧「运维 → 服务控制」点 <b>重启</b>，再点本页「刷新」。<br><span class="dim">原始错误：' + esc(S.mailErr) + '</span>'
+          : '<span style="color:var(--accent)">连不上 pyapi（未启动或端口不通）</span>：' + esc(S.mailErr) + '<br>' +
+            '修：左侧「运维 → 服务控制」点 <b>启动</b>，再点本页「刷新」。';
+      }
+      return;
+    }
+    var d = S.mail;
+    if (!d) {
+      if (stateEl) stateEl.textContent = '加载中…';
+      return;
+    }
+    if (document.activeElement !== en) en.checked = !!d.enabled;
+    setInputVal('dj-mail-host', d.host);
+    setInputVal('dj-mail-port', d.port);
+    setInputVal('dj-mail-user', d.username);
+    setInputVal('dj-mail-from', d.from);
+    setInputVal('dj-mail-to', d.to);
+    var secEl = document.getElementById('dj-mail-sec');
+    if (secEl && document.activeElement !== secEl) secEl.value = d.security || 'auto';
+    if (pwdEl) {
+      pwdEl.placeholder = d.password_set
+        ? '已保存：' + (d.password_masked || '***') + '（留空不修改）'
+        : '未保存；QQ/163 邮箱填授权码而非登录密码';
+    }
+    if (stateEl) {
+      var color = d.configured && d.enabled ? 'var(--ok)' : (d.configured ? 'var(--accent)' : 'var(--muted)');
+      var text = d.configured
+        ? (d.enabled ? '已启用，每日更新后自动发送' : '配置完整，但未启用自动发送')
+        : ('未配置完整：' + (d.ready_error || '请填写 SMTP 配置'));
+      stateEl.innerHTML = '<span style="color:' + color + '">' + esc(text) + '</span>' +
+        (d.password_set ? ' <span class="dim">密码 ' + esc(d.password_masked || '***') + '</span>' : '');
+    }
+    if (noteEl) {
+      noteEl.innerHTML = '存放位置：<b>' + esc(d.env_path || '.env') + '</b><br>' +
+        '保存后立即生效，下一次每日更新完成会自动发送；可先点「测试发送」验证 SMTP，' +
+        '或点「发送最新结果」立即把当前那份选股结果发到邮箱。<br>' +
+        esc(d.hint || '');
+    }
+  }
+
+  function loadMail() {
+    return fetch('/py/autosel/mail/config').then(function (r) {
+      if (r.status === 404) { var e = new Error('HTTP 404'); e.kind = 'stale'; throw e; }
+      if (!r.ok) { var e2 = new Error('HTTP ' + r.status); e2.kind = 'down'; throw e2; }
+      return r.json();
+    }).then(function (d) {
+      if (d && d.ok === false) {
+        var e3 = new Error(d.error || '接口返回失败'); e3.kind = 'down'; throw e3;
+      }
+      S.mail = d; S.mailErr = ''; S.mailErrKind = '';
+      renderMail();
+    }, function (e) {
+      S.mail = null;
+      S.mailErrKind = e.kind || 'down';
+      S.mailErr = e.message || String(e);
+      renderMail();
+    });
+  }
+
+  function collectMailForm() {
+    function v(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
+    return {
+      enabled: !!(document.getElementById('dj-mail-en') && document.getElementById('dj-mail-en').checked),
+      host: v('dj-mail-host'),
+      port: v('dj-mail-port'),
+      security: v('dj-mail-sec') || 'auto',
+      username: v('dj-mail-user'),
+      password: v('dj-mail-pwd'),
+      from: v('dj-mail-from'),
+      to: v('dj-mail-to'),
+    };
+  }
+
+  function mailFetch(url, payload) {
+    if (S.mailBusy) return Promise.resolve(null);
+    S.mailBusy = true;
+    S.mailMsg = '';
+    renderMail();
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; });
+    }).then(function (d) {
+      S.mailBusy = false;
+      return d;
+    }, function (e) {
+      S.mailBusy = false;
+      S.mailMsgKind = 'err';
+      S.mailMsg = '请求失败：' + e.message;
+      renderMail();
+      return null;
+    });
+  }
+
   function loadFreshness() {
     return fetch('/py/freshness').then(function (r) {
       // 404 = pyapi 活着但没这条路由，说明进程还是更新代码之前启的那个
@@ -338,7 +488,53 @@
       });
     };
 
-    if (refresh) refresh.onclick = function () { S.msg = ''; load(); loadAuto(); loadFreshness(); };
+    if (refresh) refresh.onclick = function () { S.msg = ''; load(); loadAuto(); loadFreshness(); loadMail(); };
+
+    var mSave = document.getElementById('dj-mail-save');
+    var mTest = document.getElementById('dj-mail-test');
+    var mSend = document.getElementById('dj-mail-send');
+    if (mSave) mSave.onclick = function () {
+      var payload = collectMailForm();
+      mailFetch('/py/autosel/mail/config', payload).then(function (d) {
+        if (d && d.ok) {
+          S.mail = d; S.mailErr = ''; S.mailErrKind = '';
+          S.mailMsgKind = 'ok';
+          S.mailMsg = d.enabled ? ('已保存并启用：每日更新后将发送到 ' + d.to) : '已保存：邮件通知未启用';
+          var pwdEl = document.getElementById('dj-mail-pwd');
+          if (pwdEl) pwdEl.value = '';
+          renderMail();
+        } else if (d) {
+          S.mailMsgKind = 'err'; S.mailMsg = d.error || '保存失败'; renderMail();
+        }
+      });
+    };
+    if (mTest) mTest.onclick = function () {
+      if (S.mailBusy) return;
+      mailFetch('/py/autosel/mail/test', collectMailForm()).then(function (d) {
+        if (d && d.ok) {
+          S.mailMsgKind = 'ok';
+          S.mailMsg = d.message || ('测试邮件已发送至 ' + (d.to || []).join(', ')) +
+            (d.elapsed ? ' · ' + d.elapsed + 's' : '');
+        } else if (d) {
+          S.mailMsgKind = 'err'; S.mailMsg = d.error || '测试发送失败';
+        }
+        renderMail();
+      });
+    };
+    if (mSend) mSend.onclick = function () {
+      if (S.mailBusy) return;
+      if (!window.confirm('立即把最新一份自动选股结果发送到已配置的收件人？')) return;
+      mailFetch('/py/autosel/mail/send', {}).then(function (d) {
+        if (d && d.ok) {
+          S.mailMsgKind = 'ok';
+          S.mailMsg = (d.trade_date ? d.trade_date + ' · ' : '') + (d.message || '已发送') +
+            (d.elapsed ? ' · ' + d.elapsed + 's' : '');
+        } else if (d) {
+          S.mailMsgKind = 'err'; S.mailMsg = d.error || '发送失败';
+        }
+        renderMail();
+      });
+    };
 
     if (en) en.onchange = function () {
       S.msg = en.checked ? '勾选后点「保存」生效' : '取消勾选后点「保存」停用';
@@ -354,6 +550,7 @@
     load();
     loadAuto();
     loadFreshness();
+    loadMail();
     if (S.poll) clearInterval(S.poll);
     S.poll = setInterval(function () { if (active) load(); }, 5000);
   };

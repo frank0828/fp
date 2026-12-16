@@ -13,7 +13,7 @@ import time
 from flask import Flask, Response, jsonify, request
 
 from . import bootstrap, EXTERNAL_DATA_ROOT, db
-from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel, freshness, stock_analysis, ai_llm
+from .services import rt, sectors, snapshot, techsel, northsel, starsky, pattern, alert, margin, interval, spirit, profile, bkhot, yinyangpu, autosel, autosel_mail, freshness, stock_analysis, ai_llm
 from .services.scan import Busy
 
 APP_VERSION = '1.0'
@@ -93,6 +93,7 @@ INDEX_HTML = """<!doctype html>
   <li><code>GET /rt/daily</code> · <code>GET /rt/bars?code=</code> 实时日线</li>
   <li><code>GET /stock/analyze?code=&amp;date=</code> 单股综合分析 · <code>GET /stock/ai/providers</code> · <code>POST /stock/ai</code> AI 点评</li>
   <li><code>GET/POST /stock/ai/config</code> AI 供应商配置（回写 .env）· <code>POST /stock/ai/test</code> 连通性测试</li>
+  <li><code>GET/POST /autosel/mail/config</code> 自动选股邮件通知配置（回写 .env）· <code>POST /autosel/mail/test</code> 测试发送 · <code>POST /autosel/mail/send</code> 立即发送最新结果</li>
 </ul>
 <h2>预警 / 统计</h2>
 <ul>
@@ -280,6 +281,30 @@ def autosel_day():
 @app.get('/autosel/ledger')
 def autosel_ledger():
     return call(autosel.ledger)
+
+
+@app.get('/autosel/mail/config')
+def autosel_mail_config():
+    """每日更新页「邮件通知」配置：读取（密码只给脱敏值）。"""
+    return call(autosel_mail.config)
+
+
+@app.post('/autosel/mail/config')
+def autosel_mail_config_save():
+    """保存 SMTP 配置（回写 .env，下一次每日更新生效）。"""
+    return call(autosel_mail.save_config, body())
+
+
+@app.post('/autosel/mail/test')
+def autosel_mail_test():
+    """用表单当前值（或已保存配置）发送一封测试邮件。"""
+    return call(autosel_mail.send_test, body())
+
+
+@app.post('/autosel/mail/send')
+def autosel_mail_send():
+    """手动发送最新一份自动选股结果（忽略自动开关）。"""
+    return call(autosel_mail.send_latest)
 
 
 # ---------- 北向选股：A6 陆股通 18 条的季度口径 ----------
