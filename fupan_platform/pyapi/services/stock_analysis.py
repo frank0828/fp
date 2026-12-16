@@ -2104,6 +2104,7 @@ SYSTEM_PROMPT = (
     '只依据用户提供的本地结构化数据分析，不得编造数据中不存在的事实；数据缺失要明确说明缺失。'
     '分析视角以超短线/打板为主（市场情绪周期、涨停/连板/炸板、板块地位与热度、量价承接、资金与消息）。'
     '同时提示 A 股 T+1、涨跌停、炸板与流动性风险。结论分点清晰、简洁可执行，避免空话。'
+    '必须全程使用简体中文作答；不要输出任何思考过程/推理过程（如 <think>…</think> 标签、英文推理、草稿笔记）。'
     '最后一行固定附上：以上分析不构成投资建议，据此操作风险自担。'
 )
 
@@ -2150,7 +2151,7 @@ def ai_analyze(code, provider=None, model=None, mode='summary', question=None, d
         mode = 'summary'
     messages = ai_prompt(result, mode=mode, question=question)
     res = ai_llm.chat(messages, provider=provider, model=model,
-                      temperature=0.3, max_tokens=900, timeout=60)
+                      temperature=0.3, max_tokens=2048, timeout=90)
     rules = {
         'verdict': (result.get('advice') or {}).get('verdict'),
         'score': (result.get('advice') or {}).get('score'),

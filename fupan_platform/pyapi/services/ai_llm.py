@@ -218,6 +218,15 @@ def _pick(specs, name=None):
     raise ValueError("未配置任何 AI 供应商：请到「运维 → AI 配置」页面配置 API Key（或 .env 里填写 DEEPSEEK_API_KEY / MINIMAX_API_KEY 等）")
 
 
+def _strip_think(text):
+    """去掉推理模型（MiniMax-M3 / DeepSeek-R1 / Qwen 等）输出的思考块，只保留正式回答。"""
+    s = str(text or '')
+    s = re.sub(r'(?is)<think(?:ing)?>.*?</think(?:ing)?>', '', s)
+    s = re.sub(r'(?is)<think(?:ing)?>.*$', '', s)
+    s = re.sub(r'(?is)^.*?</think(?:ing)?>', '', s)
+    return s.strip()
+
+
 def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, timeout=60):
     """调用 OpenAI 兼容 chat/completions。失败返回 {ok: False, error}，不抛异常。"""
     if not messages or not isinstance(messages, list):
@@ -247,40 +256,54 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
         "Accept": "application/json",
     }
     t0 = time.time()
-    try:
-        resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
-    except requests.RequestException as e:
-        return {"ok": False, "provider": spec["name"],
-                "error": "请求 %s 失败：%s" % (spec["label"], e)}
-    elapsed = round(time.time() - t0, 2)
-    if resp.status_code >= 400:
-        body = (resp.text or "")[:300].replace(spec["key"], "***")
-        return {"ok": False, "provider": spec["name"],
-                "error": "%s 返回 HTTP %d：%s" % (spec["label"], resp.status_code, body)}
-    try:
-        data = resp.json()
-    except ValueError:
-        return {"ok": False, "provider": spec["name"], "error": "返回不是 JSON"}
-    choices = data.get("choices") or []
-    if not choices:
-        err = (data.get("error") or data.get("base_resp") or data)
-        return {"ok": False, "provider": spec["name"],
-                "error": "模型未返回 choices：%s" % str(err)[:300]}
-    msg = choices[0].get("message") or {}
-    text = (msg.get("content") or "").strip()
-    if not text:
-        text = (msg.get("reasoning_content") or "").strip()
-    if not text:
-        return {"ok": False, "provider": spec["name"], "error": "模型返回空内容"}
-    return {
-        "ok": True,
-        "provider": spec["name"],
-        "provider_label": spec["label"],
-        "model": data.get("model") or use_model,
-        "text": text,
-        "elapsed": elapsed,
-        "usage": data.get("usage") or {},
-    }
+    tokens = int(max_tokens)
+    for attempt in range(1, 3):
+        payload["max_tokens"] = tokens
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
+        except requests.RequestException as e:
+            return {"ok": False, "provider": spec["name"],
+                    "error": "请求 %s 失败：%s" % (spec["label"], e)}
+        if resp.status_code >= 400:
+            body = (resp.text or "")[:300].replace(spec["key"], "***")
+            return {"ok": False, "provider": spec["name"],
+                    "error": "%s 返回 HTTP %d：%s" % (spec["label"], resp.status_code, body)}
+        try:
+            data = resp.json()
+        except ValueError:
+            return {"ok": False, "provider": spec["name"], "error": "返回不是 JSON"}
+        choices = data.get("choices") or []
+        if not choices:
+            err = (data.get("error") or data.get("base_resp") or data)
+            return {"ok": False, "provider": spec["name"],
+                    "error": "模型未返回 choices：%s" % str(err)[:300]}
+        msg = choices[0].get("message") or {}
+        raw_content = str(msg.get("content") or "")
+        reasoning = str(msg.get("reasoning_content") or "")
+        text = _strip_think(raw_content)
+        if not text:
+            # 推理模型把 max_tokens 全花在思考上（content 非空但只有 <think>），或 content 为空只有 reasoning_content；
+            # 加大预算重试一次，再不行就明确报错，不把英文思考过程当正式回答返回。
+            finish = str(choices[0].get("finish_reason") or "")
+            think_only = (raw_content.strip() != "") or (reasoning.strip() != "")
+            if attempt < 2 and think_only and tokens < 4096:
+                tokens = min(max(tokens * 3, 2048), 4096)
+                continue
+            if think_only:
+                return {"ok": False, "provider": spec["name"],
+                        "error": "模型只返回了思考过程，未给出正式回答（请重试；或到「运维 → AI 配置」改用非推理模型）"}
+            return {"ok": False, "provider": spec["name"], "error": "模型返回空内容"}
+        elapsed = round(time.time() - t0, 2)
+        return {
+            "ok": True,
+            "provider": spec["name"],
+            "provider_label": spec["label"],
+            "model": data.get("model") or use_model,
+            "text": text,
+            "elapsed": elapsed,
+            "usage": data.get("usage") or {},
+        }
+    return {"ok": False, "provider": spec["name"], "error": "模型返回空内容"}
 
 
 # ---------- 配置读写（「AI 配置」页面：读脱敏清单 / 回写 .env / 连通性测试） ----------
@@ -591,7 +614,9 @@ def test_provider(payload=None):
         return {'ok': False, 'provider': name, 'endpoint': url, 'elapsed': elapsed,
                 'error': '模型未返回 choices：%s' % _scrub(str(err))[:300]}
     msg = choices[0].get('message') or {}
-    text = (msg.get('content') or msg.get('reasoning_content') or '').strip()
+    text = _strip_think(msg.get('content'))
+    if not text:
+        text = _strip_think(msg.get('reasoning_content'))
     return {
         'ok': True,
         'provider': name,
