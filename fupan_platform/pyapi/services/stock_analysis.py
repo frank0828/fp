@@ -2138,6 +2138,8 @@ def ai_prompt(result, mode='summary', question=None):
         ctx_text, MODE_INSTRUCTIONS[mode])
     if question:
         user += '\n\n用户追问：%s' % question[:500]
+    user += ('\n\n【输出要求】全部使用简体中文作答（仅股票代码、数字、英文专有名词可例外），禁止输出英文段落；'
+             '禁止输出 <think> 等思考过程/推理过程/草稿。')
     return [
         {'role': 'system', 'content': SYSTEM_PROMPT},
         {'role': 'user', 'content': user},
@@ -2151,7 +2153,7 @@ def ai_analyze(code, provider=None, model=None, mode='summary', question=None, d
         mode = 'summary'
     messages = ai_prompt(result, mode=mode, question=question)
     res = ai_llm.chat(messages, provider=provider, model=model,
-                      temperature=0.3, max_tokens=2048, timeout=90)
+                      temperature=0.3, max_tokens=2048, timeout=90, require_chinese=True)
     rules = {
         'verdict': (result.get('advice') or {}).get('verdict'),
         'score': (result.get('advice') or {}).get('score'),

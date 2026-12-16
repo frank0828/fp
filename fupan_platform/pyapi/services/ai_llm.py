@@ -218,6 +218,10 @@ def _pick(specs, name=None):
     raise ValueError("未配置任何 AI 供应商：请到「运维 → AI 配置」页面配置 API Key（或 .env 里填写 DEEPSEEK_API_KEY / MINIMAX_API_KEY 等）")
 
 
+_CJK_RE = re.compile(r'[\u4e00-\u9fff]')
+_LATIN_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
+
+
 def _strip_think(text):
     """去掉推理模型（MiniMax-M3 / DeepSeek-R1 / Qwen 等）输出的思考块，只保留正式回答。"""
     s = str(text or '')
@@ -227,8 +231,20 @@ def _strip_think(text):
     return s.strip()
 
 
-def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, timeout=60):
-    """调用 OpenAI 兼容 chat/completions。失败返回 {ok: False, error}，不抛异常。"""
+def _looks_english(text):
+    """粗略判断回答是不是「主要用英文写的」：中文字符极少且英文单词较多。"""
+    s = str(text or '')
+    cjk = len(_CJK_RE.findall(s))
+    words = len(_LATIN_WORD_RE.findall(s))
+    return cjk < 10 and words >= 8
+
+
+def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, timeout=60,
+         require_chinese=False):
+    """调用 OpenAI 兼容 chat/completions。失败返回 {ok: False, error}，不抛异常。
+
+    require_chinese=True 时：若模型只回英文，会追加中文指令重试一次。
+    """
     if not messages or not isinstance(messages, list):
         return {"ok": False, "error": "messages 不能为空"}
     reload_env()
@@ -257,7 +273,9 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
     }
     t0 = time.time()
     tokens = int(max_tokens)
-    for attempt in range(1, 3):
+    think_retried = False
+    zh_retried = False
+    while True:
         payload["max_tokens"] = tokens
         try:
             resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
@@ -284,15 +302,27 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
         if not text:
             # 推理模型把 max_tokens 全花在思考上（content 非空但只有 <think>），或 content 为空只有 reasoning_content；
             # 加大预算重试一次，再不行就明确报错，不把英文思考过程当正式回答返回。
-            finish = str(choices[0].get("finish_reason") or "")
             think_only = (raw_content.strip() != "") or (reasoning.strip() != "")
-            if attempt < 2 and think_only and tokens < 4096:
+            if not think_retried and think_only and tokens < 4096:
+                think_retried = True
                 tokens = min(max(tokens * 3, 2048), 4096)
                 continue
             if think_only:
                 return {"ok": False, "provider": spec["name"],
                         "error": "模型只返回了思考过程，未给出正式回答（请重试；或到「运维 → AI 配置」改用非推理模型）"}
             return {"ok": False, "provider": spec["name"], "error": "模型返回空内容"}
+        if require_chinese and _looks_english(text):
+            if not zh_retried:
+                # 模型忽略了中文要求：把中文指令追到对话末尾再要一次（部分模型对靠后的指令更敏感）。
+                zh_retried = True
+                payload["messages"] = list(messages) + [{
+                    "role": "user",
+                    "content": "注意：上一次回答使用了英文。请重新回答，全部内容必须使用简体中文（仅股票代码、数字、英文专有名词可例外），"
+                               "禁止输出英文段落，禁止输出 <think> 思考过程或草稿。",
+                }]
+                continue
+            return {"ok": False, "provider": spec["name"],
+                    "error": "模型未按要求使用中文回答（连续输出英文），请重试；或在「运维 → AI 配置」换用其他模型"}
         elapsed = round(time.time() - t0, 2)
         return {
             "ok": True,
@@ -303,7 +333,6 @@ def chat(messages, provider=None, model=None, temperature=0.3, max_tokens=900, t
             "elapsed": elapsed,
             "usage": data.get("usage") or {},
         }
-    return {"ok": False, "provider": spec["name"], "error": "模型返回空内容"}
 
 
 # ---------- 配置读写（「AI 配置」页面：读脱敏清单 / 回写 .env / 连通性测试） ----------
