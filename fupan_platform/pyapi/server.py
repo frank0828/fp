@@ -92,6 +92,7 @@ INDEX_HTML = """<!doctype html>
   <li><code>GET /pattern/*</code> · <code>/yinyangpu/*</code> · <code>/bkhot/*</code></li>
   <li><code>GET /rt/daily</code> · <code>GET /rt/bars?code=</code> 实时日线</li>
   <li><code>GET /stock/analyze?code=&amp;date=</code> 单股综合分析 · <code>GET /stock/ai/providers</code> · <code>POST /stock/ai</code> AI 点评</li>
+  <li><code>GET/POST /stock/ai/config</code> AI 供应商配置（回写 .env）· <code>POST /stock/ai/test</code> 连通性测试</li>
 </ul>
 <h2>预警 / 统计</h2>
 <ul>
@@ -562,6 +563,24 @@ def stock_ai():
     return call(stock_analysis.ai_analyze, b.get('code', ''),
                 b.get('provider') or None, b.get('model') or None,
                 b.get('mode') or 'summary', b.get('question'), b.get('date'))
+
+
+@app.get('/stock/ai/config')
+def stock_ai_config():
+    """「AI 配置」页面：读取全部供应商配置（key 只给脱敏值）。"""
+    return call(ai_llm.config)
+
+
+@app.post('/stock/ai/config')
+def stock_ai_config_save():
+    """保存供应商配置 / 新增或删除自定义兼容供应商（回写 .env，立即生效）。"""
+    return call(ai_llm.save_config, body())
+
+
+@app.post('/stock/ai/test')
+def stock_ai_test():
+    """用表单当前值（或已保存配置）测试供应商连通性。"""
+    return call(ai_llm.test_provider, body())
 
 
 def _port_in_use(host, port):

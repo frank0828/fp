@@ -11,7 +11,7 @@
     symbols: null,
     symLoading: false,
     onResize: null,
-    ai: { providers: null, mode: 'summary', question: '', busy: false, res: null, err: '', provider: '' }
+    ai: { providers: null, mode: 'summary', question: '', busy: false, res: null, err: '', provider: '', provPending: false }
   };
   var RECENT_KEY = 'stockRecent';
   var VERDICT_COLOR = {
@@ -658,7 +658,8 @@
       h += '<div class="st-mini st-alert">读取 AI 配置失败：' + esc(prov.error || '') + '</div>';
     } else if (!(prov.configured || []).length) {
       h += '<div class="st-mini" style="line-height:1.8">未配置 AI 供应商（不影响上方规则结论）。<br>' +
-        '在 <code>fupan_platform/.env</code> 里填写 API Key 后重启 pyapi 即可启用：' +
+        '<a class="klink" href="#/aiconfig">前往「AI 配置」页面</a>填写 API Key（保存后立即生效，无需重启 pyapi）。<br>' +
+        '支持供应商：' +
         ((prov.missing || []).map(function (m) { return '<span class="st-tag">' + esc(m.label) + ' · ' + esc(m.key_env) + '</span>'; }).join('')) +
         (prov.hint ? '<br><span class="dim">' + esc(prov.hint) + '</span>' : '') + '</div>';
     } else {
@@ -702,7 +703,7 @@
   function renderOnlyAI() {
     var card = document.getElementById('stAiCard');
     if (!card) return;
-    card.innerHTML = '<h3>AI 点评 <em>可选 · 基于上方结构化数据</em></h3>' + aiCardInner();
+    card.innerHTML = '<h3>AI 点评 <em>可选 · 基于上方结构化数据</em><a class="klink st-mini" href="#/aiconfig" style="margin-left:auto">AI 配置</a></h3>' + aiCardInner();
     bindAI();
   }
 
@@ -764,9 +765,12 @@
     });
   }
 
-  function loadProviders() {
-    if (S.ai.providers) return;
+  function loadProviders(force) {
+    if (S.ai.provPending) return;
+    if (!force && S.ai.providers) return;
+    S.ai.provPending = true;
     py('/stock/ai/providers').then(function (d) {
+      S.ai.provPending = false;
       S.ai.providers = d && d.ok ? d : { ok: false, error: (d && d.error) || '读取失败', configured: [], missing: [], hint: '' };
       renderOnlyAI();
     });
@@ -784,7 +788,7 @@
     h += '<div class="row" style="align-items:stretch">' + cardTech(d) + '</div>';
     h += cardStrategy(d);
     h += cardFunds(d);
-    h += '<div class="card" id="stAiCard" style="margin-bottom:10px"><h3>AI 点评 <em>可选 · 基于上方结构化数据</em></h3>' + aiCardInner() + '</div>';
+    h += '<div class="card" id="stAiCard" style="margin-bottom:10px"><h3>AI 点评 <em>可选 · 基于上方结构化数据</em><a class="klink st-mini" href="#/aiconfig" style="margin-left:auto">AI 配置</a></h3>' + aiCardInner() + '</div>';
     h += cardSources(d);
     body.innerHTML = h;
     drawMiniChart();
@@ -968,6 +972,7 @@
       S.pending = null;
     }
     renderShell(code || (S.data ? S.loadedCode : ''));
+    loadProviders(true);
     if (!code) {
       if (S.data) {
         renderBody();

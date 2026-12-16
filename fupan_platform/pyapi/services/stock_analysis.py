@@ -2165,7 +2165,7 @@ def ai_analyze(code, provider=None, model=None, mode='summary', question=None, d
             'provider': (res or {}).get('provider'),
             'mode': mode,
             'rules': rules,
-            'hint': 'AI 调用失败不影响上方规则结论；如需启用 AI 点评，请在 fupan_platform/.env 配置 API Key。',
+            'hint': 'AI 调用失败不影响上方规则结论；如需启用 AI 点评，请到「运维 → AI 配置」页面配置 API Key。',
         }
     return {
         'ok': True,

@@ -29,7 +29,8 @@
     ]},
     { grp: '运维', items: [
       { id: 'dailyjob', name: '每日更新', tag: '新' },
-      { id: 'serverctl', name: '服务控制', tag: '新' }
+      { id: 'serverctl', name: '服务控制', tag: '新' },
+      { id: 'aiconfig', name: 'AI 配置', tag: '新' }
     ]}
   ];
 
@@ -301,6 +302,7 @@
     if (window.disposeStock) window.disposeStock();
     if (window.disposeDailyjob) window.disposeDailyjob();
     if (window.disposeServerctl) window.disposeServerctl();
+    if (window.disposeAIConfig) window.disposeAIConfig();
     mainEl.onclick = null;
     var raw = (location.hash || '#/home').replace(/^#\//, '') || 'home';
     var qi = raw.indexOf('?');
@@ -345,6 +347,7 @@
       case 'spirit': if (window.pageSpirit) window.pageSpirit(); else pageTodo('短线精灵', '模块未加载'); break;
       case 'dailyjob': if (window.pageDailyjob) window.pageDailyjob(); else pageTodo('每日更新', '模块未加载'); break;
             case 'serverctl': if (window.pageServerctl) window.pageServerctl(); else pageTodo('服务控制', '模块未加载'); break;
+      case 'aiconfig': if (window.pageAIConfig) window.pageAIConfig(); else pageTodo('AI 配置', '模块未加载'); break;
       default: pageTodo(id, '未实现的模块');
     }
   }

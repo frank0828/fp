@@ -219,6 +219,15 @@ tbody tr:hover{background:var(--panel2)}
 .st-kv2>div{color:var(--muted);font-size:11px}
 .st-kv2>div>b{display:block;color:var(--hi);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
 .st-sec{overflow:auto;max-height:280px}
+/* ---------- AI 配置 ---------- */
+.ai-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+.ai-head b{color:var(--hi);font-weight:600;margin-right:2px}
+.ai-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 12px;margin-bottom:8px}
+.ai-grid label{display:flex;flex-direction:column;gap:3px;color:var(--muted);font-size:11px}
+.ai-grid .kinput{width:100%;height:26px}
+.ai-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ai-actions .btn{height:26px}
+.ai-res{flex:1;min-width:140px;line-height:1.6;word-break:break-all}
 </style>
 </head>
 <body>
@@ -252,6 +261,7 @@ tbody tr:hover{background:var(--panel2)}
 <script src="dailyjob.js"></script>
 <script src="autosel.js"></script>
 <script src="stock.js"></script>
+<script src="aiconfig.js"></script>
 <script src="serverctl.js"></script>
 <script src="app.js"></script>
 </body>
