@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import traceback
+from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -525,6 +526,28 @@ def fetch_daily_indicators(client, dates):
     return incoming.reindex(columns=DAILY_INDICATOR_COLS).drop_duplicates(["ts_code", "trade_date"], keep="last")
 
 
+def _merge_indicator_job(job):
+    path_str, incoming = job
+    path = Path(path_str)
+    try:
+        existing = None
+        if path.exists():
+            existing = pd.read_csv(path, encoding=CSV_ENCODING, dtype={"trade_date": str})
+        merged = incoming
+        if existing is not None and not existing.empty:
+            merged = pd.concat([existing, incoming], ignore_index=True)
+        merged = merged.copy()
+        merged["trade_date"] = merged["trade_date"].astype(str)
+        merged = merged.drop_duplicates("trade_date", keep="last").sort_values("trade_date")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(path.name + ".tmp")
+        merged.to_csv(temp, index=False, encoding=CSV_ENCODING)
+        os.replace(temp, path)
+    except Exception as exc:  # noqa: BLE001
+        return "%s: %s: %s" % (path_str, type(exc).__name__, exc)
+    return None
+
+
 def merge_daily_indicators(incoming, root):
     stock_root = root / "stock_data"
     paths = {}
@@ -534,7 +557,7 @@ def merge_daily_indicators(incoming, root):
     for path in stock_root.rglob("*_daily.csv"):
         daily_paths[path.name.split("_daily.csv", 1)[0]] = path
 
-    updated = 0
+    jobs = []
     for code, group in incoming.groupby("ts_code", sort=False):
         code6 = str(code).split(".")[0]
         path = paths.get(code6)
@@ -543,19 +566,27 @@ def merge_daily_indicators(incoming, root):
             if daily_path is None:
                 continue
             path = daily_path.with_name(code6 + "_daily_indicators.csv")
-        existing = None
-        if path.exists():
-            existing = pd.read_csv(path, encoding=CSV_ENCODING, dtype={"trade_date": str})
-        merged = group.copy()
-        if existing is not None and not existing.empty:
-            merged = pd.concat([existing, group], ignore_index=True)
-        merged["trade_date"] = merged["trade_date"].astype(str)
-        merged = merged.drop_duplicates("trade_date", keep="last").sort_values("trade_date")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(path.name + ".tmp")
-        merged.to_csv(temp, index=False, encoding=CSV_ENCODING)
-        os.replace(temp, path)
-        updated += 1
+        jobs.append((str(path), group.copy()))
+
+    updated = 0
+    errors = []
+    workers = max(1, min(8, os.cpu_count() or 1))
+    if workers > 1 and len(jobs) > 32:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for err in pool.map(_merge_indicator_job, jobs, chunksize=16):
+                if err:
+                    errors.append(err)
+                else:
+                    updated += 1
+    else:
+        for job in jobs:
+            err = _merge_indicator_job(job)
+            if err:
+                errors.append(err)
+            else:
+                updated += 1
+    if errors:
+        raise RuntimeError("每日指标写入失败 %d 个：%s" % (len(errors), "; ".join(errors[:5])))
     logging.info("每日指标更新完成：files=%d", updated)
     return updated
 
@@ -845,13 +876,23 @@ def main():
                     logging.warning("成分股快照本次未全部刷新，沿用已有快照继续导出与构建；下次运行会自动续传")
 
             import subprocess
-            command = [sys.executable, str(HERE / "sync_mysql_data.py"), "--force", "--skip-build"]
+            command = [sys.executable, str(HERE / "sync_mysql_data.py"), "--force", "--skip-build", "--mode", "auto"]
             if args.limit:
                 command += ["--limit", str(args.limit)]
             logging.info("导出 MariaDB 数据到本地")
             child_env = os.environ.copy()
             child_env["FUPAN_SYNC_LOCK_HELD"] = "1"
             subprocess.run(command, cwd=str(HERE), env=child_env, check=True)
+            # 记录本轮导出模式（交易日增量 / 周末全量），方便在状态页确认生效
+            try:
+                cursor = json.loads((root / "_meta" / "fupan_sync_cursor.json").read_text(encoding="utf-8"))
+                status["sync"] = {
+                    "mode": cursor.get("mode"),
+                    "reason": cursor.get("reason"),
+                    "synced_at": cursor.get("synced_at"),
+                }
+            except (OSError, ValueError):
+                pass
             status["indicator_files"] = merge_daily_indicators(indicators, root)
 
             logging.info("重算日线特征、历史面板、快照、板块、成员和公式序列")

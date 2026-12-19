@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date, datetime, timedelta
 from filelock import FileLock, Timeout
 from pathlib import Path
 
@@ -32,6 +35,35 @@ SW_MAP_DATE = "20260319"
 # 退出码：3 表示每日更新正在跑、拿不到锁；启动脚本据此给出可操作的提示。
 LOCK_BUSY_EXIT = 3
 MYSQL_DISABLED_EXIT = 4
+
+# ---- 增量 / 全量混合同步 ----
+# 交易日只导出游标之后新增/变化的数据，周末与节假日全量重导做兜底修复。
+# 实测远程 MariaDB 行传输约 800 行/秒，每天全量重拉历史几百万行要 2 小时以上。
+CURSOR_NAME = "fupan_sync_cursor.json"
+CURSOR_VERSION = 1
+# 周线/月线的当期 K 线每天都会被改写（trade_date 是周期末交易日，可能晚于今天），
+# 所以各周期都往前多取几天覆盖最近一根 K 线的修订。
+DELTA_MARGIN_DAYS = {"daily": 1, "weekly": 10, "monthly": 10, "sector": 1}
+# 距上次同步太久说明中间漏跑过多天，改走全量兜底
+MAX_DELTA_GAP_DAYS = 45
+# 同花顺成分股变化板块占比超过该阈值时改为全量重写
+THS_MEMBER_CHANGE_THRESHOLD = 0.3
+CSV_WORKERS = max(1, min(8, os.cpu_count() or 1))
+STOCK_COLUMNS = [
+    "timestamps", "open", "high", "low", "close", "volume", "amount",
+    "pre_close", "change", "pct_chg",
+]
+INDEX_COLUMNS = [
+    "timestamps", "open", "high", "low", "close", "pre_close",
+    "change", "pct_chg", "volume", "amount",
+]
+THS_SECTOR_COLUMNS = [
+    "trade_time", "open", "high", "low", "close", "volume", "amount",
+    "pre_close", "avg_price", "change", "pct_change", "turnover_rate",
+]
+SW_SECTOR_COLUMNS = ["trade_date", "close", "amount"]
+THS_MEMBER_COLUMNS = ["ts_code", "con_code", "con_name"]
+SW_MEMBER_COLUMNS = ["level", "index_code", "industry_name", "con_code", "con_name", "in_date", "out_date"]
 
 
 def chunks(values, size=200):
@@ -67,15 +99,175 @@ def stock_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values("timestamps")
 
 
-def export_stocks(root: Path, security: dict[str, str], limit: int = 0, skip_periods=()):
+def parse_day(value):
+    if not value:
+        return None
+    ts = pd.to_datetime(value, errors="coerce")
+    return None if pd.isna(ts) else ts.date()
+
+
+def shift_day(day: date, days: int) -> str:
+    return (day - timedelta(days=days)).strftime("%Y%m%d")
+
+
+def cursor_path(root: Path) -> Path:
+    return root / "_meta" / CURSOR_NAME
+
+
+def load_cursor(root: Path) -> dict:
+    path = cursor_path(root)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_cursor(root: Path, cursor: dict):
+    path = cursor_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(cursor, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def is_trading_day(day: date) -> bool:
+    """按交易日历判断是否开市（比星期几更准，覆盖节假日、调休）。"""
+    df = db.query_df(
+        "SELECT is_open FROM trade_calendar WHERE exchange=%s AND cal_date=%s",
+        ("SSE", day),
+    )
+    if df.empty:
+        return False
+    value = pd.to_numeric(df.iloc[0]["is_open"], errors="coerce")
+    return bool(pd.notna(value) and int(value) == 1)
+
+
+def local_stock_file_count(root: Path) -> int:
+    stock_root = root / "stock_data"
+    if not stock_root.exists():
+        return 0
+    return sum(1 for _ in stock_root.glob("*/*/*_daily.csv"))
+
+
+def can_incremental(root: Path, cursor: dict, health: dict):
+    """判断游标与本地数据是否足以支撑增量导出，返回 (是否可用, 原因)。"""
+    if not cursor:
+        return False, "没有增量游标（首次同步），执行全量"
+    if int(cursor.get("builder_version") or 0) != BUILDER_VERSION:
+        return False, "构建版本已变化，执行全量"
+    if int(cursor.get("limit") or 0) != 0:
+        return False, "游标来自 --limit 测试，执行全量"
+    dates = cursor.get("dates") or {}
+    required = ("stock_daily", "stock_weekly", "stock_monthly", "sector_ths", "sector_sw")
+    missing = [key for key in required if parse_day(dates.get(key)) is None]
+    if missing:
+        return False, "游标缺少日期（%s），执行全量" % ", ".join(missing)
+    expected_files = int(cursor.get("stock_files") or 0)
+    actual_files = local_stock_file_count(root)
+    if expected_files <= 0 or actual_files < expected_files * 0.95:
+        return False, "本地行情 CSV 数量异常（%d/%d），执行全量" % (actual_files, expected_files)
+    db_daily = parse_day(health.get("stock_last_date"))
+    cur_daily = parse_day(dates["stock_daily"])
+    if db_daily is None or cur_daily is None or db_daily < cur_daily:
+        return False, "数据库最新交易日（%s）早于本地游标（%s），执行全量" % (
+            health.get("stock_last_date"), dates["stock_daily"]
+        )
+    gap = (db_daily - cur_daily).days
+    if gap > MAX_DELTA_GAP_DAYS:
+        return False, "距上次同步已 %d 天（超过 %d 天），执行全量兜底" % (gap, MAX_DELTA_GAP_DAYS)
+    db_sector = parse_day(health.get("sector_last_date"))
+    cur_sector = parse_day(dates["sector_ths"])
+    if db_sector is not None and cur_sector is not None and db_sector < cur_sector:
+        return False, "数据库板块日线早于本地游标，执行全量"
+    return True, "自 %s 起增量（库内最新 %s）" % (dates["stock_daily"], health.get("stock_last_date"))
+
+
+def resolve_mode(args, root: Path, cursor: dict, health: dict):
+    """「交易日增量 + 周末/节假日全量」模式决策，返回 (mode, 原因)。"""
+    if args.limit:
+        return "full", "带 --limit 的测试运行强制全量"
+    if args.mode == "full":
+        return "full", "命令行指定 --mode full"
+    if args.mode == "incremental":
+        ok, reason = can_incremental(root, cursor, health)
+        return ("incremental", reason) if ok else ("full", reason)
+    if not is_trading_day(date.today()):
+        return "full", "今天非交易日（周末/节假日），执行全量兜底"
+    ok, reason = can_incremental(root, cursor, health)
+    return ("incremental", reason) if ok else ("full", reason)
+
+
+def merge_csv_file(path: Path, incoming: pd.DataFrame, columns, key: str, date_format: str, keep_existing: bool = True):
+    """把新增行合并进已有 CSV：按 key 去重保留新值并升序排列，写临时文件后原子替换。"""
+    out = incoming.copy()
+    if keep_existing and path.exists():
+        try:
+            existing = pd.read_csv(path, encoding="utf-8-sig", dtype={key: str})
+        except pd.errors.EmptyDataError:
+            existing = None
+        if existing is not None and not existing.empty:
+            out = pd.concat([existing, out], ignore_index=True)
+    if key in out.columns:
+        out[key] = pd.to_datetime(out[key], errors="coerce").dt.strftime(date_format)
+        out = out.dropna(subset=[key]).drop_duplicates(key, keep="last").sort_values(key)
+    write_csv(out, path, columns=columns)
+
+
+def merge_csv_job(job):
+    """进程池任务入口（顶层函数，Windows spawn 才能 pickle）。"""
+    path_str, incoming, columns, key, date_format, keep_existing = job
+    try:
+        merge_csv_file(Path(path_str), incoming, columns, key, date_format, keep_existing)
+    except Exception as exc:  # noqa: BLE001
+        return "%s: %s: %s" % (path_str, type(exc).__name__, exc)
+    return None
+
+
+def run_merge_jobs(jobs, label: str, workers: int = 1) -> int:
+    if not jobs:
+        return 0
+    errors = []
+    if workers > 1 and len(jobs) > 8:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for err in pool.map(merge_csv_job, jobs, chunksize=16):
+                if err:
+                    errors.append(err)
+    else:
+        for job in jobs:
+            err = merge_csv_job(job)
+            if err:
+                errors.append(err)
+    if errors:
+        raise RuntimeError("%s 写入失败 %d 个：%s" % (label, len(errors), "; ".join(errors[:5])))
+    return len(jobs)
+
+
+def stock_file_path(stock_root: Path, code: str, name: str, period: str, folder: str) -> Path:
+    short = code.split(".")[0]
+    return stock_root / ("%s_%s" % (short, safe_name(name))) / folder / ("%s_%s.csv" % (short, period))
+
+
+def stock_merge_job(path: Path, group: pd.DataFrame, keep_existing: bool):
+    return (str(path), group.copy(), STOCK_COLUMNS, "timestamps", "%Y-%m-%d", keep_existing)
+
+
+def export_stocks(root: Path, security: dict[str, str], limit: int = 0, skip_periods=(), starts=None, workers: int = 1):
     stock_root = root / "stock_data"
     periods = (
         ("stock_daily", "daily", "日线"),
         ("stock_weekly", "weekly", "周线"),
         ("stock_monthly", "monthly", "月线"),
     )
+    starts = starts or {}
     for table, period, folder in periods:
         if period in skip_periods:
+            continue
+        start = starts.get(period)
+        if start:
+            export_stock_delta(root, table, period, folder, security, start, workers)
             continue
         codes_df = db.query_df("SELECT DISTINCT ts_code FROM `%s` ORDER BY ts_code" % table)
         codes = codes_df["ts_code"].tolist() if not codes_df.empty else []
@@ -84,21 +276,45 @@ def export_stocks(root: Path, security: dict[str, str], limit: int = 0, skip_per
         total = 0
         for part_no, code_chunk in enumerate(chunks(codes), 1):
             df = stock_frame(db.read_kline(table, code_chunk))
+            jobs = []
             for code, group in df.groupby("ts_code", sort=False):
-                name = safe_name(security.get(code, code.split(".")[0]))
-                columns = [
-                    "timestamps", "open", "high", "low", "close", "volume", "amount",
-                    "pre_close", "change", "pct_chg",
-                ]
-                path = stock_root / ("%s_%s" % (code.split(".")[0], name)) / folder / ("%s_%s.csv" % (code.split(".")[0], period))
-                if path.exists():
-                    existing = pd.read_csv(path, encoding="utf-8-sig", dtype={"timestamps": str})
-                    group = pd.concat([existing, group], ignore_index=True)
-                    group["timestamps"] = pd.to_datetime(group["timestamps"], errors="coerce").dt.strftime("%Y-%m-%d")
-                    group = group.dropna(subset=["timestamps"]).drop_duplicates("timestamps", keep="last").sort_values("timestamps")
-                write_csv(group, path, columns=columns)
-                total += 1
+                name = security.get(code, code.split(".")[0])
+                path = stock_file_path(stock_root, code, name, period, folder)
+                jobs.append(stock_merge_job(path, group, keep_existing=False))
+            total += run_merge_jobs(jobs, table, workers)
             print("[%s] %d/%d codes, %d files" % (table, part_no, (len(codes) + 199) // 200, total), flush=True)
+
+
+def export_stock_delta(root: Path, table: str, period: str, folder: str, security: dict[str, str], start: str, workers: int = 1):
+    """只拉 start 之后的新数据并合并进已有 CSV；本地缺文件的代码按全量历史补齐。"""
+    stock_root = root / "stock_data"
+    began = time.monotonic()
+    df = stock_frame(db.read_kline(table, start_date=start))
+    if df.empty:
+        print("[%s] 增量（自 %s）无新数据" % (table, start), flush=True)
+        return 0
+    jobs = []
+    missing_codes = []
+    for code, group in df.groupby("ts_code", sort=False):
+        name = security.get(code, code.split(".")[0])
+        path = stock_file_path(stock_root, code, name, period, folder)
+        if path.exists():
+            jobs.append(stock_merge_job(path, group, keep_existing=True))
+        else:
+            missing_codes.append(code)
+    written = run_merge_jobs(jobs, table, workers)
+    if missing_codes:
+        for code_chunk in chunks(missing_codes, 200):
+            hist = stock_frame(db.read_kline(table, code_chunk))
+            hist_jobs = []
+            for code, group in hist.groupby("ts_code", sort=False):
+                name = security.get(code, code.split(".")[0])
+                path = stock_file_path(stock_root, code, name, period, folder)
+                hist_jobs.append(stock_merge_job(path, group, keep_existing=False))
+            written += run_merge_jobs(hist_jobs, table, workers)
+    print("[%s] 增量导出：%d 行 / %d 文件（自 %s，含补齐 %d 只），耗时 %.1fs" % (
+        table, len(df), written, start, len(missing_codes), time.monotonic() - began), flush=True)
+    return written
 
 
 def export_indices(root: Path):
@@ -126,7 +342,31 @@ def export_indices(root: Path):
         print("[%s] %d indices" % (table, len(codes)), flush=True)
 
 
-def export_sectors(root: Path, limit: int = 0):
+def sector_daily_path(root: Path, source: str, code: str, name: str) -> Path:
+    if source == "sw":
+        return root / "industry_data" / "sw_industry" / ("%s_daily.csv" % code.split(".")[0])
+    return root / "ths_industry_data" / ("%s_%s_daily.csv" % (safe_name(name), code))
+
+
+def sector_frame(group: pd.DataFrame, source: str) -> pd.DataFrame:
+    if source == "sw":
+        out = group[["trade_date", "close", "amount"]].copy()
+        out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce").dt.strftime("%Y%m%d")
+        return out
+    out = group.rename(columns={"trade_date": "trade_time"})[THS_SECTOR_COLUMNS].copy()
+    out["trade_time"] = pd.to_datetime(out["trade_time"], errors="coerce").dt.strftime("%Y-%m-%d")
+    return out
+
+
+def sector_merge_job(path: Path, group: pd.DataFrame, source: str, keep_existing: bool):
+    key = "trade_date" if source == "sw" else "trade_time"
+    date_format = "%Y%m%d" if source == "sw" else "%Y-%m-%d"
+    columns = SW_SECTOR_COLUMNS if source == "sw" else THS_SECTOR_COLUMNS
+    return (str(path), sector_frame(group, source), columns, key, date_format, keep_existing)
+
+
+def export_sectors(root: Path, limit: int = 0, starts=None, workers: int = 1) -> dict:
+    """导出板块清单与板块日线，返回 {source: 最新交易日}。"""
     catalog = db.read_sectors()
     if catalog.empty:
         raise RuntimeError("MariaDB sector 表为空")
@@ -138,7 +378,6 @@ def export_sectors(root: Path, limit: int = 0):
     sector_names = {row.ts_code: row.name for row in catalog.itertuples()}
     concept_root = root / "concept_data_new"
     sw_root = root / "industry_data" / "sw_industry"
-    ths_root = root / "ths_industry_data"
 
     ths_catalog = catalog[catalog["source"] == "ths"].copy()
     sw_catalog = catalog[catalog["source"] == "sw"].copy()
@@ -168,31 +407,170 @@ def export_sectors(root: Path, limit: int = 0):
                 columns=["index_code", "industry_name", "level"],
             )
 
+    maxima = {}
+    starts = starts or {}
     for source in ("ths", "sw"):
         source_codes = catalog.loc[catalog["source"] == source, "ts_code"].tolist()
+        start = starts.get(source)
+        if start:
+            maxima[source] = export_sector_delta(root, source, sector_names, start, workers)
+            continue
+        latest = None
         for code_chunk in chunks(source_codes, 200):
             df = db.read_sector_daily(code_chunk, source=source)
+            if not df.empty:
+                chunk_max = pd.Timestamp(df["trade_date"].max())
+                if pd.notna(chunk_max) and (latest is None or chunk_max > latest):
+                    latest = chunk_max
+            jobs = []
             for code, group in df.groupby("ts_code", sort=False):
-                name = safe_name(sector_names.get(code, code))
-                if source == "sw":
-                    short = code.split(".")[0]
-                    out = group.rename(columns={"trade_date": "trade_date"})[["trade_date", "close", "amount"]].copy()
-                    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="coerce").dt.strftime("%Y%m%d")
-                    path = sw_root / ("%s_daily.csv" % short)
-                else:
-                    out = group.rename(columns={"trade_date": "trade_time"})[
-                        ["trade_time", "open", "high", "low", "close", "volume", "amount",
-                         "pre_close", "avg_price", "change", "pct_change", "turnover_rate"]
-                    ].copy()
-                    out["trade_time"] = pd.to_datetime(out["trade_time"], errors="coerce").dt.strftime("%Y-%m-%d")
-                    path = ths_root / ("%s_%s_daily.csv" % (name, code))
-                write_csv(out, path)
+                path = sector_daily_path(root, source, code, sector_names.get(code, code))
+                jobs.append(sector_merge_job(path, group, source, keep_existing=False))
+            run_merge_jobs(jobs, "sector_daily:%s" % source, workers)
+        maxima[source] = latest.strftime("%Y-%m-%d") if latest is not None else None
         print("[sector_daily:%s] %d codes" % (source, len(source_codes)), flush=True)
+    return maxima
 
 
-def export_members(root: Path, limit: int = 0):
+def export_sector_delta(root: Path, source: str, sector_names: dict, start: str, workers: int = 1):
+    """只拉 start 之后的板块日线并合并；本地缺文件的板块按全量历史补齐。返回最新交易日。"""
+    began = time.monotonic()
+    df = db.read_sector_daily(source=source, start_date=start)
+    if df.empty:
+        print("[sector_daily:%s] 增量（自 %s）无新数据" % (source, start), flush=True)
+        return None
+    latest = pd.Timestamp(df["trade_date"].max())
+    jobs = []
+    missing_codes = []
+    for code, group in df.groupby("ts_code", sort=False):
+        path = sector_daily_path(root, source, code, sector_names.get(code, code))
+        if path.exists():
+            jobs.append(sector_merge_job(path, group, source, keep_existing=True))
+        else:
+            missing_codes.append(code)
+    written = run_merge_jobs(jobs, "sector_daily:%s" % source, workers)
+    if missing_codes:
+        for code_chunk in chunks(missing_codes, 200):
+            hist = db.read_sector_daily(code_chunk, source=source)
+            hist_jobs = []
+            for code, group in hist.groupby("ts_code", sort=False):
+                path = sector_daily_path(root, source, code, sector_names.get(code, code))
+                hist_jobs.append(sector_merge_job(path, group, source, keep_existing=False))
+            written += run_merge_jobs(hist_jobs, "sector_daily:%s" % source, workers)
+    print("[sector_daily:%s] 增量导出：%d 行 / %d 文件（自 %s，含补齐 %d 个板块），耗时 %.1fs" % (
+        source, len(df), written, start, len(missing_codes), time.monotonic() - began), flush=True)
+    return latest.strftime("%Y-%m-%d")
+
+
+def write_ths_member_files(ths: pd.DataFrame, names: dict, concept_dir: Path) -> int:
+    count = 0
+    for sector_code, group in ths.groupby("sector_code", sort=False):
+        name = safe_name(names.get(sector_code, sector_code))
+        out = group.rename(columns={"member_name": "con_name"})
+        out["con_code"] = out["ts_code"]
+        write_csv(
+            out,
+            concept_dir / ("%s_%s_constituents.csv" % (name, sector_code)),
+            columns=THS_MEMBER_COLUMNS,
+        )
+        count += 1
+    print("[ths_member] %d sectors" % count, flush=True)
+    return count
+
+
+def write_sw_member_files(root: Path, sw: pd.DataFrame, names: dict, sw_dir: Path):
+    if sw.empty:
+        return
+    sw = sw.copy()
+    sw["index_code"] = sw["sector_code"]
+    sw["industry_name"] = sw["sector_code"].map(names).fillna(sw["sector_code"])
+    sw["con_code"] = sw["ts_code"]
+    sw["con_name"] = sw["member_name"]
+    write_csv(sw, sw_dir / "sw_constituents_all.csv", columns=SW_MEMBER_COLUMNS)
+    for level in ("L1", "L2", "L3"):
+        write_csv(
+            sw[sw["level"] == level],
+            sw_dir / ("sw_constituents_%s.csv" % level),
+            columns=SW_MEMBER_COLUMNS,
+        )
+    l1 = sw[sw["level"] == "L1"].drop_duplicates("ts_code", keep="first")
+    industry_map = pd.DataFrame({
+        "代码": l1["ts_code"].str.split(".").str[0],
+        "行业名称": l1["industry_name"],
+    })
+    write_csv(
+        industry_map,
+        root / "industry_data" / ("股票所属行业_%s.csv" % SW_MAP_DATE),
+        columns=["代码", "行业名称"],
+    )
+    print("[sw_member] %d rows" % len(sw), flush=True)
+
+
+def latest_member_snapshots() -> dict:
+    df = db.query_df(
+        "SELECT "
+        "(SELECT MAX(snapshot_date) FROM sector_member WHERE source='ths') AS ths, "
+        "(SELECT MAX(snapshot_date) FROM sector_member WHERE source='sw') AS sw"
+    )
+    out = {}
+    if df.empty:
+        return out
+    row = df.iloc[0]
+    for source in ("ths", "sw"):
+        value = row[source]
+        out[source] = None if pd.isna(value) else pd.Timestamp(value).date()
+    return out
+
+
+def ths_member_sigs(snapshot: date) -> dict:
+    """服务端聚合算出每个同花顺板块的成分股指纹：指纹没变的板块不必重拉成员。"""
+    conn = db.connection()
+    with conn.cursor() as cur:
+        cur.execute("SET SESSION group_concat_max_len = 1048576")
+    df = db.query_df(
+        "SELECT sector_code, MD5(GROUP_CONCAT(ts_code ORDER BY ts_code SEPARATOR ',')) AS sig "
+        "FROM sector_member WHERE source='ths' AND snapshot_date=%s GROUP BY sector_code",
+        (snapshot.strftime("%Y%m%d"),),
+    )
+    sigs = {}
+    for row in df.itertuples():
+        sig = row.sig
+        if isinstance(sig, (bytes, bytearray)):
+            sig = sig.decode("utf-8", "ignore")
+        sigs[str(row.sector_code)] = str(sig)
+    return sigs
+
+
+def export_members(root: Path, limit: int = 0, incremental: bool = False, previous_sigs=None, snapshots=None):
+    catalog = db.read_sectors()
+    names = {row.ts_code: row.name for row in catalog.itertuples()}
+    concept_dir = root / "concept_data_new" / "constituents"
+    sw_dir = root / "industry_data" / "sw_industry"
+    snapshots = snapshots or latest_member_snapshots()
+    ths_snapshot = snapshots.get("ths")
+
+    if incremental and not limit and ths_snapshot is not None:
+        sigs = ths_member_sigs(ths_snapshot)
+        old_sigs = previous_sigs or {}
+        changed = []
+        for code, sig in sigs.items():
+            path = concept_dir / ("%s_%s_constituents.csv" % (safe_name(names.get(code, code)), code))
+            if old_sigs.get(code) != sig or not path.exists():
+                changed.append(code)
+        if sigs and len(changed) <= int(len(sigs) * THS_MEMBER_CHANGE_THRESHOLD):
+            print("[ths_member] 增量刷新：%d/%d 个板块成分有变化" % (len(changed), len(sigs)), flush=True)
+            if changed:
+                ths = db.read_sector_members(sector_codes=changed, source="ths", snapshot_date=ths_snapshot)
+                write_ths_member_files(ths, names, concept_dir)
+            # 申万成员总量小（约 1.7 万行），且要拼多份汇总文件，直接整份刷新
+            sw = db.read_sector_members(source="sw")
+            if sw.empty:
+                raise RuntimeError("MariaDB sector_member 表为空")
+            write_sw_member_files(root, sw, names, sw_dir)
+            return sigs
+        print("[ths_member] 变化板块占比过高（%d/%d），改为全量刷新" % (len(changed), len(sigs)), flush=True)
+
     if limit:
-        catalog = db.read_sectors()
         keep = []
         for source in ("ths", "sw"):
             keep.extend(catalog.loc[catalog["source"] == source, "ts_code"].head(limit))
@@ -201,48 +579,11 @@ def export_members(root: Path, limit: int = 0):
         members = db.read_sector_members()
     if members.empty:
         raise RuntimeError("MariaDB sector_member 表为空")
-    catalog = db.read_sectors()
-    names = {row.ts_code: row.name for row in catalog.itertuples()}
-    concept_dir = root / "concept_data_new" / "constituents"
-    sw_dir = root / "industry_data" / "sw_industry"
-
     ths = members[members["source"] == "ths"].copy()
-    for sector_code, group in ths.groupby("sector_code", sort=False):
-        name = safe_name(names.get(sector_code, sector_code))
-        out = group.rename(columns={"ts_code": "ts_code", "member_name": "con_name"})
-        out["con_code"] = out["ts_code"]
-        write_csv(
-            out,
-            concept_dir / ("%s_%s_constituents.csv" % (name, sector_code)),
-            columns=["ts_code", "con_code", "con_name"],
-        )
-    print("[ths_member] %d sectors" % ths["sector_code"].nunique(), flush=True)
-
+    write_ths_member_files(ths, names, concept_dir)
     sw = members[members["source"] == "sw"].copy()
-    if not sw.empty:
-        sw["index_code"] = sw["sector_code"]
-        sw["industry_name"] = sw["sector_code"].map(names).fillna(sw["sector_code"])
-        sw["con_code"] = sw["ts_code"]
-        sw["con_name"] = sw["member_name"]
-        columns = ["level", "index_code", "industry_name", "con_code", "con_name", "in_date", "out_date"]
-        write_csv(sw, sw_dir / "sw_constituents_all.csv", columns=columns)
-        for level in ("L1", "L2", "L3"):
-            write_csv(
-                sw[sw["level"] == level],
-                sw_dir / ("sw_constituents_%s.csv" % level),
-                columns=columns,
-            )
-        l1 = sw[sw["level"] == "L1"].drop_duplicates("ts_code", keep="first")
-        industry_map = pd.DataFrame({
-            "代码": l1["ts_code"].str.split(".").str[0],
-            "行业名称": l1["industry_name"],
-        })
-        write_csv(
-            industry_map,
-            root / "industry_data" / ("股票所属行业_%s.csv" % SW_MAP_DATE),
-            columns=["代码", "行业名称"],
-        )
-    print("[sw_member] %d rows" % len(sw), flush=True)
+    write_sw_member_files(root, sw, names, sw_dir)
+    return ths_member_sigs(ths_snapshot) if ths_snapshot is not None and not limit else {}
 
 
 def run_builder(script: str, args, env):
@@ -487,6 +828,8 @@ def main():
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--years", type=float, default=10.0)
+    parser.add_argument("--mode", choices=("auto", "incremental", "full"), default="auto",
+                        help="auto=交易日增量/周末节假日全量；incremental=尽量增量；full=强制全量")
     args = parser.parse_args()
 
     if not db.mysql_enabled():
@@ -520,6 +863,23 @@ def main():
         lock.release()
 
 
+def table_latest_dates() -> dict:
+    df = db.query_df(
+        "SELECT "
+        "(SELECT MAX(trade_date) FROM stock_daily) AS stock_daily, "
+        "(SELECT MAX(trade_date) FROM stock_weekly) AS stock_weekly, "
+        "(SELECT MAX(trade_date) FROM stock_monthly) AS stock_monthly, "
+        "(SELECT MAX(trade_date) FROM index_daily) AS index_daily"
+    )
+    dates = {}
+    if not df.empty:
+        row = df.iloc[0]
+        for key in ("stock_daily", "stock_weekly", "stock_monthly", "index_daily"):
+            value = row[key]
+            dates[key] = None if pd.isna(value) else pd.Timestamp(value).strftime("%Y-%m-%d")
+    return dates
+
+
 def sync_from_mysql(root: Path, args):
     health = db.health()
     manifest_path = root / "_meta" / "fupan_mysql_sync.json"
@@ -544,6 +904,25 @@ def sync_from_mysql(root: Path, args):
         print("MariaDB 数据未变化，平台缓存已是最新：%s" % manifest_path)
         return
 
+    cursor = load_cursor(root)
+    mode, reason = resolve_mode(args, root, cursor, health)
+    print("同步模式：%s（%s）" % ("增量" if mode == "incremental" else "全量", reason), flush=True)
+
+    delta_starts = None
+    sector_starts = None
+    member_prev_sigs = {}
+    if mode == "incremental":
+        dates = cursor.get("dates") or {}
+        delta_starts = {
+            key: shift_day(parse_day(dates["stock_%s" % key]), DELTA_MARGIN_DAYS[key])
+            for key in ("daily", "weekly", "monthly")
+        }
+        sector_starts = {
+            source: shift_day(parse_day(dates["sector_%s" % source]), DELTA_MARGIN_DAYS["sector"])
+            for source in ("ths", "sw")
+        }
+        member_prev_sigs = (cursor.get("member_sigs") or {}).get("ths") or {}
+
     cache_key = make_cache_key(health, args.years, args.limit)
     cache_ready = False
     if not args.force:
@@ -555,15 +934,48 @@ def sync_from_mysql(root: Path, args):
         print("计算缓存缺少平台产物，将执行本地构建。", flush=True)
         cache_ready = False
 
+    snapshots = latest_member_snapshots()
     security_df = db.read_security()
     security = dict(zip(security_df["ts_code"], security_df["name"]))
     if cache_ready:
-        export_stocks(root, security, limit=args.limit, skip_periods=("daily",))
+        export_stocks(
+            root, security, limit=args.limit, skip_periods=("daily",),
+            starts=delta_starts, workers=CSV_WORKERS,
+        )
     else:
-        export_stocks(root, security, limit=args.limit)
+        export_stocks(root, security, limit=args.limit, starts=delta_starts, workers=CSV_WORKERS)
     export_indices(root)
-    export_sectors(root, limit=args.limit)
-    export_members(root, limit=args.limit)
+    sector_maxima = export_sectors(root, limit=args.limit, starts=sector_starts, workers=CSV_WORKERS)
+    member_sigs = export_members(
+        root, limit=args.limit, incremental=(mode == "incremental"),
+        previous_sigs=member_prev_sigs, snapshots=snapshots,
+    )
+
+    latest = table_latest_dates()
+    prev_dates = cursor.get("dates") or {}
+    cursor_dates = {
+        "stock_daily": latest.get("stock_daily"),
+        "stock_weekly": latest.get("stock_weekly"),
+        "stock_monthly": latest.get("stock_monthly"),
+        "index_daily": latest.get("index_daily"),
+    }
+    for source in ("ths", "sw"):
+        cursor_dates["sector_%s" % source] = (sector_maxima or {}).get(source) or prev_dates.get("sector_%s" % source)
+    for source in ("ths", "sw"):
+        snapshot = snapshots.get(source)
+        cursor_dates["member_%s" % source] = snapshot.isoformat() if snapshot else prev_dates.get("member_%s" % source)
+    save_cursor(root, {
+        "version": CURSOR_VERSION,
+        "builder_version": BUILDER_VERSION,
+        "mode": mode,
+        "reason": reason,
+        "synced_at": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "limit": args.limit,
+        "dates": cursor_dates,
+        "stock_files": local_stock_file_count(root),
+        "member_sigs": {"ths": member_sigs},
+    })
+    print("同步游标已更新：%s" % cursor_path(root), flush=True)
 
     if cache_ready:
         write_sync_manifest(manifest_path, current)
