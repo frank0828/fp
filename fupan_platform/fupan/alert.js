@@ -151,6 +151,20 @@
       if (p.mode === 'cluster') t += ' ≥' + (p.min_orgs || 0) + '家';
       return t;
     }
+    if (c.type === 'unlock') {
+      return '未来' + (p.days || 30) + '天内解禁 ≥' + num(p.min_ratio, 2) + '%';
+    }
+    if (c.type === 'repurchase') {
+      var rm = ((S.meta && S.meta.repurchase_modes) || []).filter(function (x) { return x.id === p.mode; })[0];
+      var rs = rm ? rm.name : p.mode;
+      if (p.mode !== 'done') rs += ' ≥' + num(p.min_amount_wan, 0) + '万';
+      return rs + ' · 近' + (p.days || 30) + '天';
+    }
+    if (c.type === 'holder_trade') {
+      var hm = ((S.meta && S.meta.holdertrade_modes) || []).filter(function (x) { return x.id === p.mode; })[0];
+      var hs = hm ? hm.name : p.mode;
+      return hs + ' ≥' + num(p.min_ratio, 2) + '% · 近' + (p.days || 30) + '天';
+    }
     return '';
   }
   function universeText(u) {
@@ -317,6 +331,28 @@
       h += '</div>';
       var sm = ((S.meta && S.meta.survey_modes) || []).filter(function (x) { return x.id === p.mode; })[0];
       if (sm) h += '<div class="dim">' + esc(sm.desc) + '（每股取最强一条）</div>';
+    } else if (d.type === 'unlock') {
+      h += '<div class="kbar"><label>未来 <input id="al-unlockdays" class="kinput ksmall" value="' + esc(p.days) + '"> 天</label>' +
+        '<label>解禁占比≥ <input id="al-minratio" class="kinput ksmall" value="' + esc(p.min_ratio) + '"> %</label></div>';
+      h += '<div class="dim">解禁股数占总股本比例 ≥ 阈值；数据来自 Tushare share_float 未来窗口快照。</div>';
+    } else if (d.type === 'repurchase') {
+      h += '<div class="kbar"><label>模式 <select id="al-rpmode" class="kinput">' +
+        ((S.meta && S.meta.repurchase_modes) || []).map(function (m) {
+          return '<option value="' + m.id + '"' + (p.mode === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+        }).join('') + '</select></label>';
+      if (p.mode !== 'done') h += '<label>金额≥ <input id="al-minamount" class="kinput ksmall" value="' + esc(p.min_amount_wan) + '"> 万</label>';
+      h += '<label>公告近 <input id="al-rpdays" class="kinput ksmall" value="' + esc(p.days) + '"> 天</label></div>';
+      var rm = ((S.meta && S.meta.repurchase_modes) || []).filter(function (x) { return x.id === p.mode; })[0];
+      if (rm) h += '<div class="dim">' + esc(rm.desc) + '（每股取最新一条）</div>';
+    } else if (d.type === 'holder_trade') {
+      h += '<div class="kbar"><label>模式 <select id="al-htmode" class="kinput">' +
+        ((S.meta && S.meta.holdertrade_modes) || []).map(function (m) {
+          return '<option value="' + m.id + '"' + (p.mode === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>变动比例≥ <input id="al-htratio" class="kinput ksmall" value="' + esc(p.min_ratio) + '"> %</label>' +
+        '<label>公告近 <input id="al-htdays" class="kinput ksmall" value="' + esc(p.days) + '"> 天</label></div>';
+      var hm = ((S.meta && S.meta.holdertrade_modes) || []).filter(function (x) { return x.id === p.mode; })[0];
+      if (hm) h += '<div class="dim">' + esc(hm.desc) + '（每股取变动比例最大一条）</div>';
     }
     return h;
   }
@@ -337,7 +373,7 @@
     }
     h += '</div>';
     if (typeSource(S.dialog.type) === 'fetch') {
-      h += '<div class="dim">注：抓取快照类（龙虎榜/评级/消息/调研）按全市场数据评估，触发范围仅对本地类（技术面/盘中）生效。</div>';
+      h += '<div class="dim">注：抓取快照类（龙虎榜/评级/消息/调研/解禁/回购/增减持）按全市场数据评估，触发范围仅对本地类（技术面/盘中）生效。</div>';
     }
     return h;
   }
@@ -380,7 +416,7 @@
     document.getElementById('al-cancel').onclick = closeDialog;
     document.getElementById('al-save').onclick = saveConfig;
     // 动态子控件变化时重渲染参数区（lhb/survey/intraday 模式切换）
-    ['al-lhbmode', 'al-survmode', 'al-metric'].forEach(function (id) {
+    ['al-lhbmode', 'al-survmode', 'al-metric', 'al-rpmode', 'al-htmode'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.onchange = function () { collectDialog(); renderDialog(); };
     });
@@ -434,6 +470,17 @@
     } else if (d.type === 'survey') {
       if (g('al-survmode') !== null) p.mode = g('al-survmode');
       if (g('al-minorgs') !== null) p.min_orgs = g('al-minorgs');
+    } else if (d.type === 'unlock') {
+      if (g('al-unlockdays') !== null) p.days = g('al-unlockdays');
+      if (g('al-minratio') !== null) p.min_ratio = g('al-minratio');
+    } else if (d.type === 'repurchase') {
+      if (g('al-rpmode') !== null) p.mode = g('al-rpmode');
+      if (g('al-minamount') !== null) p.min_amount_wan = g('al-minamount');
+      if (g('al-rpdays') !== null) p.days = g('al-rpdays');
+    } else if (d.type === 'holder_trade') {
+      if (g('al-htmode') !== null) p.mode = g('al-htmode');
+      if (g('al-htratio') !== null) p.min_ratio = g('al-htratio');
+      if (g('al-htdays') !== null) p.days = g('al-htdays');
     }
     var um = document.querySelector('input[name="al-umode"]:checked');
     if (um) d.universe.mode = um.value;
@@ -550,7 +597,7 @@
     var h = '<div class="card" style="margin-bottom:10px"><div class="kbar">' +
       '<button class="btn on" id="al-fetchall">全部更新</button>' +
       '<div class="prog" id="al-fetchprog" style="display:none"><div class="pbar"><i style="width:0"></i></div><span></span></div>' +
-      '<span class="dim">抓取真实数据快照存数据目录（非实时推送）。本地类（技术面/盘中）无需更新。</span>' +
+      '<span class="dim">抓取真实数据快照存数据目录（非实时推送）；日更会自动刷新龙虎榜/两融/解禁等参考数据，这里可手动单独更新。本地类（技术面/盘中）无需更新。</span>' +
       '</div></div>';
     fr.forEach(function (f) {
       h += '<div class="card" style="margin-bottom:8px"><h3>' + esc(f.name) +

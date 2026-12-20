@@ -810,6 +810,7 @@ def main():
     parser.add_argument("--resume-from-build", action="store_true", help="跳过行情抓取/成分股/导出，直接用本地数据重算产物")
     parser.add_argument("--skip-autosel", action="store_true", help="跳过最后一环的自动选股")
     parser.add_argument("--skip-scanners", action="store_true", help="跳过星空图/形态选股的结果追平")
+    parser.add_argument("--skip-refdata", action="store_true", help="跳过龙虎榜/两融/解禁等参考数据刷新")
     args = parser.parse_args()
     if args.lookback_days < 1:
         parser.error("--lookback-days 必须大于 0")
@@ -924,6 +925,17 @@ def main():
                 status["moneyflow"] = refresh_moneyflow(dates[-1], client)
             except Exception as exc:  # noqa: BLE001
                 logging.warning("资金流快照更新失败（板块热度将沿用旧快照）：%s", exc)
+            # Tushare 参考数据：龙虎榜/两融/解禁/回购/增减持/质押/更名/北向（失败只告警）
+            if args.skip_refdata:
+                logging.warning("按参数跳过参考数据刷新")
+                status["refdata"] = {"status": "skipped"}
+            else:
+                try:
+                    from fetch_refdata_tushare import refresh_all as refresh_refdata
+                    status["refdata"] = refresh_refdata(dates[-1], client)
+                except Exception as exc:  # noqa: BLE001
+                    logging.warning("参考数据刷新失败（不影响本轮主流程）：%s", exc)
+                    status["refdata"] = {"error": str(exc)}
             # 最后一环：自动选股（选明天要买的票），失败只告警
             if args.skip_autosel:
                 logging.warning("按参数跳过自动选股")

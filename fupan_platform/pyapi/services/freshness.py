@@ -133,20 +133,22 @@ def overview():
 
     try:
         m = margin.meta()
-        add('margin', '两融（按需抓取）', '', m.get('eligible'),
-            '已缓存 %s 只 · 抓取于 %s' % (m.get('cached'), m.get('fetched_at') or '—'))
+        snap = m.get('snapshot') or {}
+        add('margin', '两融（Tushare每日快照 + 东财补抓）', snap.get('latest') or '', snap.get('rows'),
+            '快照 %s 个交易日 · 快照抓取于 %s · 东财缓存 %s 只' % (
+                snap.get('dates') or 0, snap.get('fetched_at') or '—', m.get('cached')))
     except Exception as exc:  # noqa: BLE001
-        add('margin', '两融（按需抓取）', '', None, '读取失败：%s' % exc)
+        add('margin', '两融（Tushare每日快照 + 东财补抓）', '', None, '读取失败：%s' % exc)
 
     try:
         m = alert.meta()
         fr = m.get('freshness') or []
         ready = [x for x in fr if x.get('available')]
-        add('alert', '预警数据源（龙虎榜/评级/公告/调研）', '',
+        add('alert', '预警数据源（龙虎榜/评级/公告/调研/解禁/回购/增减持/质押）', '',
             len(ready),
-            '已就绪 %d/%d 类 · 需在预警中心手动拉取' % (len(ready), len(fr)))
+            '已就绪 %d/%d 类 · 日更自动刷新，也可在预警中心手动拉取' % (len(ready), len(fr)))
     except Exception as exc:  # noqa: BLE001
-        add('alert', '预警数据源（龙虎榜/评级/公告/调研）', '', None, '读取失败：%s' % exc)
+        add('alert', '预警数据源（龙虎榜/评级/公告/调研/解禁/回购/增减持/质押）', '', None, '读取失败：%s' % exc)
 
     bad = [r for r in rows if r['stale']]
     return {

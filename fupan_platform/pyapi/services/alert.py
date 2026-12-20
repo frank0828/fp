@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 
@@ -40,13 +40,19 @@ TYPES = [
     {'id': 'intraday', 'name': '盘中异动预警', 'source': 'local',
      'desc': '对本地历史分钟线（1min/5min）最新交易日回放判定涨幅/跌幅/放量/价格突破。非实时（无 live 推送通道）。'},
     {'id': 'lhb', 'name': '龙虎榜席位预警', 'source': 'fetch',
-     'desc': '机构专用席位买入 / 知名游资席位上榜 / 龙虎榜净买额阈值。数据=东财龙虎榜席位明细（抓取快照）。'},
+     'desc': '机构专用席位买入 / 知名游资席位上榜 / 龙虎榜净买额阈值。数据=Tushare 龙虎榜 top_list/top_inst（失败回退东财）。'},
     {'id': 'rating', 'name': '机构评级预警', 'source': 'fetch',
      'desc': '机构研报评级为买入/增持等。数据=东财研报评级市场级流（抓取快照）。'},
     {'id': 'news', 'name': '公告消息面预警', 'source': 'fetch',
      'desc': '公告标题命中原文事件（增持/减持/重组/回购/重大合同/补贴/高管变更等）。数据=巨潮公告（抓取快照）。'},
     {'id': 'survey', 'name': '机构调研预警', 'source': 'fetch',
      'desc': '机构扎堆调研（家数阈值）/ 私募调研 / 任意机构调研。数据=东财机构调研事件流（抓取快照）。'},
+    {'id': 'unlock', 'name': '限售解禁预警', 'source': 'fetch',
+     'desc': '未来 N 天内限售解禁且解禁股占总股本 ≥ 阈值。数据=Tushare share_float（抓取快照）。'},
+    {'id': 'repurchase', 'name': '股份回购预警', 'source': 'fetch',
+     'desc': '回购预案/进展/完成公告，按回购金额阈值筛选。数据=Tushare repurchase（抓取快照）。'},
+    {'id': 'holder_trade', 'name': '股东增减持预警', 'source': 'fetch',
+     'desc': '股东/高管增持或减持公告，按变动比例阈值筛选。数据=Tushare stk_holdertrade（抓取快照）。'},
 ]
 TYPE_BY_ID = {t['id']: t for t in TYPES}
 
@@ -66,6 +72,17 @@ SURVEY_MODES = [
     {'id': 'cluster', 'name': '机构扎堆调研', 'desc': '单次调研机构家数 ≥ 阈值。'},
     {'id': 'private', 'name': '私募调研', 'desc': '调研机构类型含「私募」。'},
     {'id': 'any', 'name': '任意机构调研', 'desc': '窗口内出现机构调研事件。'},
+]
+REPURCHASE_MODES = [
+    {'id': 'plan', 'name': '回购预案', 'desc': '公告进度为预案（含董事会预案）。'},
+    {'id': 'progress', 'name': '回购进展', 'desc': '公告进度为实施/股东大会通过。'},
+    {'id': 'done', 'name': '回购完成', 'desc': '公告进度为完成。'},
+    {'id': 'any', 'name': '任意回购公告', 'desc': '窗口内任意进度公告。'},
+]
+HOLDERTRADE_MODES = [
+    {'id': 'increase', 'name': '股东增持', 'desc': 'in_de=IN（增持）。'},
+    {'id': 'decrease', 'name': '股东减持', 'desc': 'in_de=DE（减持）。'},
+    {'id': 'any', 'name': '任意增减持', 'desc': '增持或减持。'},
 ]
 RATING_OPTIONS = ['买入', '增持', '中性', '减持', '卖出']
 
@@ -128,6 +145,8 @@ def meta():
         'intraday_metrics': INTRADAY_METRICS,
         'lhb_modes': LHB_MODES,
         'survey_modes': SURVEY_MODES,
+        'repurchase_modes': REPURCHASE_MODES,
+        'holdertrade_modes': HOLDERTRADE_MODES,
         'rating_options': RATING_OPTIONS,
         'famous_seats': alert_data.FAMOUS_SEATS,
         'news_events': alert_data.NEWS_EVENTS,
@@ -139,11 +158,14 @@ def meta():
             'rating': {'ratings': ['买入', '增持']},
             'news': {'events': ['holder_buy', 'reorg', 'contract']},
             'survey': {'mode': 'cluster', 'min_orgs': 5},
+            'unlock': {'days': 30, 'min_ratio': 0},
+            'repurchase': {'mode': 'any', 'min_amount_wan': 0, 'days': 30},
+            'holder_trade': {'mode': 'any', 'min_ratio': 0, 'days': 30},
         },
         'note': '预警中心支持配置CRUD、未读数、标记已读、移除与启用禁用。'
                 '前端通过轮询更新进度与未读徽章。tech/intraday 触发源为本地真实'
-                '日线/历史分钟（intraday 为回放，非实时）；lhb/rating/news/survey 触发源为公开端点抓取的真实数据快照，'
-                '需先「更新数据」。',
+                '日线/历史分钟（intraday 为回放，非实时）；lhb/rating/news/survey 触发源为公开端点或 Tushare '
+                '抓取的真实数据快照；unlock/repurchase/holder_trade 来自 Tushare 参考数据。以上均需先「更新数据」。',
     }
 
 
@@ -202,6 +224,23 @@ def _validate_config(payload, existing_id=None):
             raise ValueError('未知调研模式: %s' % mode)
         params['mode'] = mode
         params['min_orgs'] = int(params.get('min_orgs', 5))
+    elif ctype == 'unlock':
+        params['days'] = max(1, min(int(params.get('days', 30)), 365))
+        params['min_ratio'] = max(0.0, float(params.get('min_ratio', 0)))
+    elif ctype == 'repurchase':
+        mode = params.get('mode') or 'any'
+        if mode not in {m['id'] for m in REPURCHASE_MODES}:
+            raise ValueError('未知回购模式: %s' % mode)
+        params['mode'] = mode
+        params['min_amount_wan'] = max(0.0, float(params.get('min_amount_wan', 0)))
+        params['days'] = max(1, min(int(params.get('days', 30)), 180))
+    elif ctype == 'holder_trade':
+        mode = params.get('mode') or 'any'
+        if mode not in {m['id'] for m in HOLDERTRADE_MODES}:
+            raise ValueError('未知增减持模式: %s' % mode)
+        params['mode'] = mode
+        params['min_ratio'] = max(0.0, float(params.get('min_ratio', 0)))
+        params['days'] = max(1, min(int(params.get('days', 30)), 180))
     universe = dict(payload.get('universe') or {'mode': 'all'})
     umode = universe.get('mode') or 'all'
     if umode not in ('all', 'codes', 'block'):
@@ -526,7 +565,126 @@ def _eval_survey(cfg):
     return list(best.values())
 
 
-_DATA_EVAL = {'lhb': _eval_lhb, 'rating': _eval_rating, 'news': _eval_news, 'survey': _eval_survey}
+def _eval_unlock(cfg):
+    data = alert_data.latest('share_float')
+    if not data:
+        raise FileNotFoundError('限售解禁数据未抓取，请先「更新数据」')
+    p = cfg.get('params') or {}
+    days = int(p.get('days', 30))
+    min_ratio = float(p.get('min_ratio', 0))
+    today = datetime.now().date()
+    until = today + timedelta(days=days)
+    out = []
+    for it in data.get('items', []):
+        code = it.get('code')
+        if not code or code == '000000':
+            continue
+        fdate = str(it.get('float_date') or '')[:10]
+        try:
+            fd = datetime.strptime(fdate, '%Y-%m-%d').date()
+        except ValueError:
+            continue
+        if fd < today or fd > until:
+            continue
+        ratio = float(it.get('float_ratio') or 0)
+        if ratio < min_ratio:
+            continue
+        share_wan = float(it.get('float_share_wan') or 0)
+        out.append({
+            'code': code, 'name': it.get('name', ''), 'date': fdate,
+            'title': '解禁 %s 万股（占总股本 %s%%）' % (round(share_wan, 1), round(ratio, 2)),
+            'detail': '%s | 解禁类型 %s' % (it.get('holders') or '—', it.get('share_types') or '—'),
+            'value': round(ratio, 4),
+        })
+    out.sort(key=lambda x: (-x['value'], x['date']))
+    return out
+
+
+def _eval_repurchase(cfg):
+    data = alert_data.latest('repurchase')
+    if not data:
+        raise FileNotFoundError('股份回购数据未抓取，请先「更新数据」')
+    p = cfg.get('params') or {}
+    mode = p.get('mode', 'any')
+    min_amount = float(p.get('min_amount_wan', 0))
+    days = int(p.get('days', 30))
+    since = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
+    best = {}
+    for it in data.get('items', []):
+        code = it.get('code')
+        if not code or code == '000000':
+            continue
+        ann = str(it.get('ann_date') or '')[:10]
+        if not ann or ann < since:
+            continue
+        proc = str(it.get('proc') or '')
+        if mode == 'plan' and '预案' not in proc:
+            continue
+        if mode == 'progress' and not ('实施' in proc or '股东大会' in proc):
+            continue
+        if mode == 'done' and '完成' not in proc:
+            continue
+        amount = float(it.get('amount_wan') or 0)
+        if amount < min_amount:
+            continue
+        prev = best.get(code)
+        if prev is not None and ann <= prev['date']:
+            continue
+        vol_wan = round(float(it.get('vol') or 0) / 10000.0, 2)
+        hi, lo = it.get('high_limit'), it.get('low_limit')
+        price = ('%s~%s' % (lo, hi)) if (hi or lo) else '—'
+        best[code] = {
+            'code': code, 'name': it.get('name', ''), 'date': ann,
+            'title': '回购%s %s万元' % (proc or '公告', round(amount, 1)),
+            'detail': '计划回购 %s 万股 | 价格 %s | 结束日 %s' % (vol_wan, price, it.get('end_date') or '—'),
+            'value': round(amount, 2),
+        }
+    return list(best.values())
+
+
+def _eval_holdertrade(cfg):
+    data = alert_data.latest('holdertrade')
+    if not data:
+        raise FileNotFoundError('股东增减持数据未抓取，请先「更新数据」')
+    p = cfg.get('params') or {}
+    mode = p.get('mode', 'any')
+    min_ratio = float(p.get('min_ratio', 0))
+    days = int(p.get('days', 30))
+    since = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
+    best = {}
+    for it in data.get('items', []):
+        code = it.get('code')
+        if not code or code == '000000':
+            continue
+        ann = str(it.get('ann_date') or '')[:10]
+        if not ann or ann < since:
+            continue
+        in_de = str(it.get('in_de') or '').upper()
+        if mode == 'increase' and in_de != 'IN':
+            continue
+        if mode == 'decrease' and in_de != 'DE':
+            continue
+        raw_ratio = float(it.get('change_ratio') or 0)
+        if abs(raw_ratio) < min_ratio:
+            continue
+        prev = best.get(code)
+        if prev is not None and abs(raw_ratio) <= abs(prev['value']):
+            continue
+        action = '增持' if in_de == 'IN' else ('减持' if in_de == 'DE' else '变动')
+        holder = it.get('holder_name') or '—'
+        best[code] = {
+            'code': code, 'name': it.get('name', ''), 'date': ann,
+            'title': '股东%s %s%%（%s）' % (action, round(raw_ratio, 2), holder),
+            'detail': '公告日 %s | 股东类型 %s | 变动 %s 万股 | 均价 %s' % (
+                ann, it.get('holder_type') or '—',
+                round(float(it.get('change_vol') or 0) / 10000.0, 2), it.get('avg_price') or '—'),
+            'value': round(raw_ratio, 4),
+        }
+    return list(best.values())
+
+
+_DATA_EVAL = {'lhb': _eval_lhb, 'rating': _eval_rating, 'news': _eval_news, 'survey': _eval_survey,
+              'unlock': _eval_unlock, 'repurchase': _eval_repurchase, 'holder_trade': _eval_holdertrade}
 
 
 def _evaluate_config(cfg):
@@ -689,7 +847,7 @@ def fetch_data(payload):
     payload = payload or {}
     source = str(payload.get('source') or 'all')
     days = payload.get('days')
-    sources = ['lhb', 'ratings', 'announcements', 'survey'] if source == 'all' else [source]
+    sources = [s['id'] for s in alert_data.SOURCES] if source == 'all' else [source]
     for s in sources:
         if s not in alert_data.SOURCE_BY_ID:
             raise ValueError('未知数据源: %s' % s)

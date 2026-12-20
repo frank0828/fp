@@ -30,6 +30,17 @@ LHB_DIR = os.path.join(DATA_ROOT, 'lhb')
 RATINGS_DIR = os.path.join(DATA_ROOT, 'ratings')
 ANN_DIR = os.path.join(DATA_ROOT, 'announcements')
 SURVEY_DIR = os.path.join(DATA_ROOT, 'survey')
+REFDATA_ROOT = os.path.join(DATA_ROOT, 'refdata')
+
+
+def refdata_dir(name):
+    return os.path.join(REFDATA_ROOT, name)
+
+
+SHARE_FLOAT_DIR = refdata_dir('share_float')
+REPURCHASE_DIR = refdata_dir('repurchase')
+HOLDERTRADE_DIR = refdata_dir('holdertrade')
+PLEDGE_DIR = refdata_dir('pledge_stat')
 
 # 机构买入与知名游资席位按营业部路名和城市匹配。
 # 以「营业部路名 + 城市」稳健匹配：券商合并更名（申银万国→申万宏源、国泰君安→国泰海通）
@@ -65,10 +76,14 @@ NEWS_EVENTS = [
 NEWS_BY_ID = {e['id']: e for e in NEWS_EVENTS}
 
 SOURCES = [
-    {'id': 'lhb', 'name': '龙虎榜席位', 'dir': LHB_DIR, 'desc': '全市场龙虎榜 + 买卖席位明细（机构专用/知名游资），东财 datacenter。'},
+    {'id': 'lhb', 'name': '龙虎榜席位', 'dir': LHB_DIR, 'desc': '全市场龙虎榜 + 买卖席位明细（机构专用/知名游资），Tushare top_list/top_inst（失败回退东财）。'},
     {'id': 'ratings', 'name': '机构评级', 'dir': RATINGS_DIR, 'desc': '东财研报评级（买入/增持等），市场级近期研报流。'},
     {'id': 'announcements', 'name': '公告消息面', 'dir': ANN_DIR, 'desc': '巨潮公告市场级事件流，按 news_surface 原文事件关键词匹配。'},
     {'id': 'survey', 'name': '机构调研', 'dir': SURVEY_DIR, 'desc': '东财机构调研事件流（RPT_ORG_SURVEYNEW），含机构类型/家数。'},
+    {'id': 'share_float', 'name': '限售解禁', 'dir': SHARE_FLOAT_DIR, 'desc': '未来窗口限售解禁明细（Tushare share_float），按 股票+解禁日 汇总股数与占总股本比例。'},
+    {'id': 'repurchase', 'name': '股份回购', 'dir': REPURCHASE_DIR, 'desc': '近期股份回购公告（Tushare repurchase），含公告进度/金额/价格区间。'},
+    {'id': 'holdertrade', 'name': '股东增减持', 'dir': HOLDERTRADE_DIR, 'desc': '近期股东/高管增减持公告（Tushare stk_holdertrade），含增减方向与变动比例。'},
+    {'id': 'pledge_stat', 'name': '股权质押', 'dir': PLEDGE_DIR, 'desc': '全市场最新一期股权质押统计（Tushare pledge_stat），含质押笔数/股数与质押比例。'},
 ]
 SOURCE_BY_ID = {s['id']: s for s in SOURCES}
 
@@ -401,16 +416,64 @@ def fetch_survey(days=10, cb=None):
     return {'source': 'survey', 'count': len(items), 'window': payload['window']}
 
 
-_FETCHERS = {'lhb': fetch_lhb, 'ratings': fetch_ratings,
-             'announcements': fetch_announcements, 'survey': fetch_survey}
+# ---------------- Tushare 参考数据（解禁/回购/增减持/质押） ----------------
+
+_PLATFORM_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+
+def _tushare_refresh(func_name, cb=None, **kwargs):
+    """调用 fupan_platform/fetch_refdata_tushare.py 的对应刷新函数（懒加载）。"""
+    import sys
+    if _PLATFORM_DIR not in sys.path:
+        sys.path.insert(0, _PLATFORM_DIR)
+    import fetch_refdata_tushare
+    fn = getattr(fetch_refdata_tushare, func_name)
+    if cb is not None:
+        return fn(cb=cb, **kwargs)
+    return fn(**kwargs)
+
+
+def fetch_lhb_tushare(days=5, cb=None):
+    """龙虎榜优先走 Tushare（top_list/top_inst），失败时回退东财逐股抓取。"""
+    try:
+        return _tushare_refresh('refresh_lhb', cb=cb, days=days)
+    except Exception as e:
+        if cb:
+            cb(0, 1, 'Tushare 龙虎榜不可用（%s），回退东财' % e)
+        return fetch_lhb(days=days, cb=cb)
+
+
+def fetch_share_float(days=90, cb=None):
+    return _tushare_refresh('refresh_share_float', cb=cb, ahead_days=days)
+
+
+def fetch_repurchase(days=90, cb=None):
+    return _tushare_refresh('refresh_repurchase', cb=cb, lookback_days=days)
+
+
+def fetch_holdertrade(days=90, cb=None):
+    return _tushare_refresh('refresh_holdertrade', cb=cb, lookback_days=days)
+
+
+def fetch_pledge_stat(days=1, cb=None):
+    return _tushare_refresh('refresh_pledge_stat', cb=cb)
+
+
+_FETCHERS = {'lhb': fetch_lhb_tushare, 'ratings': fetch_ratings,
+             'announcements': fetch_announcements, 'survey': fetch_survey,
+             'share_float': fetch_share_float, 'repurchase': fetch_repurchase,
+             'holdertrade': fetch_holdertrade, 'pledge_stat': fetch_pledge_stat}
+_FETCH_DEFAULTS = {'lhb': 5, 'ratings': 10, 'announcements': 5, 'survey': 10,
+                   'share_float': 90, 'repurchase': 90, 'holdertrade': 90, 'pledge_stat': 1}
+_FETCH_MAX = {'lhb': 20, 'ratings': 60, 'announcements': 60, 'survey': 60,
+              'share_float': 365, 'repurchase': 365, 'holdertrade': 365, 'pledge_stat': 1}
 
 
 def fetch(source, days=None, cb=None):
     if source not in _FETCHERS:
         raise ValueError('未知数据源: %s' % source)
-    defaults = {'lhb': 5, 'ratings': 10, 'announcements': 5, 'survey': 10}
-    days = int(days or defaults[source])
-    days = max(1, min(days, 60))
+    days = int(days or _FETCH_DEFAULTS[source])
+    days = max(1, min(days, _FETCH_MAX[source]))
     return _FETCHERS[source](days=days, cb=cb)
 
 
@@ -445,6 +508,7 @@ def freshness():
 def meta():
     return {'ok': True, 'sources': SOURCES, 'freshness': freshness(),
             'famous_seats': FAMOUS_SEATS, 'news_events': NEWS_EVENTS,
-            'note': 'B5/B4 数据为公开端点抓取的真实数据快照（非实时推送）。'
-                    '知名游资以营业部地名短语稳健匹配（券商合并更名后全称可能变化）；'
+            'note': 'B5/B4 及参考数据为公开端点或 Tushare 抓取的真实数据快照（非实时推送）。'
+                    '龙虎榜优先 Tushare top_list/top_inst（失败回退东财）；每日更新会自动刷新参考数据，'
+                    '也可在预警中心「更新数据」手动拉取。知名游资以营业部地名短语稳健匹配（券商合并更名后全称可能变化）；'
                     '公告事件为标题关键词推断匹配。财联社端点实测 404，消息面改用巨潮公告。'}
