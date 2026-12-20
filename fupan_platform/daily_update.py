@@ -540,9 +540,16 @@ def _merge_indicator_job(job):
         merged["trade_date"] = merged["trade_date"].astype(str)
         merged = merged.drop_duplicates("trade_date", keep="last").sort_values("trade_date")
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(path.name + ".tmp")
+        temp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
         merged.to_csv(temp, index=False, encoding=CSV_ENCODING)
-        os.replace(temp, path)
+        for attempt in range(6):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.15 * (attempt + 1))
     except Exception as exc:  # noqa: BLE001
         return "%s: %s: %s" % (path_str, type(exc).__name__, exc)
     return None
@@ -557,16 +564,22 @@ def merge_daily_indicators(incoming, root):
     for path in stock_root.rglob("*_daily.csv"):
         daily_paths[path.name.split("_daily.csv", 1)[0]] = path
 
-    jobs = []
+    grouped = {}
     for code, group in incoming.groupby("ts_code", sort=False):
         code6 = str(code).split(".")[0]
+        grouped.setdefault(code6, []).append(group)
+
+    jobs = []
+    for code6, groups in grouped.items():
         path = paths.get(code6)
         if path is None:
             daily_path = daily_paths.get(code6)
             if daily_path is None:
                 continue
             path = daily_path.with_name(code6 + "_daily_indicators.csv")
-        jobs.append((str(path), group.copy()))
+        # 同一短码多后缀（脏数据）落到同一个文件，合并去重后只写一次
+        data = groups[0] if len(groups) == 1 else pd.concat(groups, ignore_index=True)
+        jobs.append((str(path), data.copy()))
 
     updated = 0
     errors = []

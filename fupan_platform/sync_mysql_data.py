@@ -80,6 +80,18 @@ def data_root() -> Path:
     return Path(os.environ.get("FUPAN_DATA_ROOT", str(PACKAGE_ROOT.parent / "data"))).resolve()
 
 
+def replace_with_retry(temp: Path, target: Path, attempts: int = 6):
+    """Windows 上目标 CSV 可能被杀毒/门户短暂占用，os.replace 抛 WinError 32/5，稍等重试。"""
+    for attempt in range(attempts):
+        try:
+            os.replace(temp, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.15 * (attempt + 1))
+
+
 def write_csv(df: pd.DataFrame, path: Path, columns=None, date_formats=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     out = df.copy()
@@ -88,9 +100,10 @@ def write_csv(df: pd.DataFrame, path: Path, columns=None, date_formats=None):
     for column, fmt in (date_formats or {}).items():
         if column in out.columns:
             out[column] = pd.to_datetime(out[column], errors="coerce").dt.strftime(fmt)
-    temp = path.with_name(path.name + ".tmp")
+    # 临时文件名带进程号：进程池并行时即使两路偶发写到同一目标，也不会抢同一个 .tmp
+    temp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
     out.to_csv(temp, index=False, encoding="utf-8-sig")
-    os.replace(temp, path)
+    replace_with_retry(temp, path)
 
 
 def stock_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -254,6 +267,27 @@ def stock_merge_job(path: Path, group: pd.DataFrame, keep_existing: bool):
     return (str(path), group.copy(), STOCK_COLUMNS, "timestamps", "%Y-%m-%d", keep_existing)
 
 
+def group_stock_frames(stock_root: Path, security: dict[str, str], df: pd.DataFrame, period: str, folder: str):
+    """按输出文件路径归并行情。库内同一短码可能并存多个交易所后缀（如 900936.BJ/.SH/.SZ），
+    它们会落到同一个 CSV；必须合并成一个任务，否则并行写同一文件会抢 .tmp 互相踩踏。"""
+    grouped: dict[Path, list] = {}
+    for code, group in df.groupby("ts_code", sort=False):
+        name = security.get(code, code.split(".")[0])
+        path = stock_file_path(stock_root, code, name, period, folder)
+        grouped.setdefault(path, []).append((code, group))
+    out = []
+    for path, items in grouped.items():
+        codes = [code for code, _ in items]
+        if len(items) == 1:
+            data = items[0][1]
+        else:
+            data = pd.concat([group for _, group in items], ignore_index=True)
+            if "timestamps" in data.columns:
+                data = data.drop_duplicates("timestamps", keep="last").sort_values("timestamps")
+        out.append((path, data, codes))
+    return out
+
+
 def export_stocks(root: Path, security: dict[str, str], limit: int = 0, skip_periods=(), starts=None, workers: int = 1):
     stock_root = root / "stock_data"
     periods = (
@@ -276,11 +310,10 @@ def export_stocks(root: Path, security: dict[str, str], limit: int = 0, skip_per
         total = 0
         for part_no, code_chunk in enumerate(chunks(codes), 1):
             df = stock_frame(db.read_kline(table, code_chunk))
-            jobs = []
-            for code, group in df.groupby("ts_code", sort=False):
-                name = security.get(code, code.split(".")[0])
-                path = stock_file_path(stock_root, code, name, period, folder)
-                jobs.append(stock_merge_job(path, group, keep_existing=False))
+            jobs = [
+                stock_merge_job(path, data, keep_existing=False)
+                for path, data, _ in group_stock_frames(stock_root, security, df, period, folder)
+            ]
             total += run_merge_jobs(jobs, table, workers)
             print("[%s] %d/%d codes, %d files" % (table, part_no, (len(codes) + 199) // 200, total), flush=True)
 
@@ -295,22 +328,19 @@ def export_stock_delta(root: Path, table: str, period: str, folder: str, securit
         return 0
     jobs = []
     missing_codes = []
-    for code, group in df.groupby("ts_code", sort=False):
-        name = security.get(code, code.split(".")[0])
-        path = stock_file_path(stock_root, code, name, period, folder)
+    for path, data, codes in group_stock_frames(stock_root, security, df, period, folder):
         if path.exists():
-            jobs.append(stock_merge_job(path, group, keep_existing=True))
+            jobs.append(stock_merge_job(path, data, keep_existing=True))
         else:
-            missing_codes.append(code)
+            missing_codes.extend(codes)
     written = run_merge_jobs(jobs, table, workers)
     if missing_codes:
         for code_chunk in chunks(missing_codes, 200):
             hist = stock_frame(db.read_kline(table, code_chunk))
-            hist_jobs = []
-            for code, group in hist.groupby("ts_code", sort=False):
-                name = security.get(code, code.split(".")[0])
-                path = stock_file_path(stock_root, code, name, period, folder)
-                hist_jobs.append(stock_merge_job(path, group, keep_existing=False))
+            hist_jobs = [
+                stock_merge_job(path, data, keep_existing=False)
+                for path, data, _ in group_stock_frames(stock_root, security, hist, period, folder)
+            ]
             written += run_merge_jobs(hist_jobs, table, workers)
     print("[%s] 增量导出：%d 行 / %d 文件（自 %s，含补齐 %d 只），耗时 %.1fs" % (
         table, len(df), written, start, len(missing_codes), time.monotonic() - began), flush=True)
