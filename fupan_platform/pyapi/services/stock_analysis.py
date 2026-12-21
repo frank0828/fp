@@ -974,7 +974,7 @@ def _read_json_file(path):
 
 
 def _funds_lhb(code):
-    res = {'available': False, 'count': 0, 'records': [], 'note': ''}
+    res = {'available': False, 'count': 0, 'records': [], 'latest_date': '', 'note': ''}
     try:
         files = sorted(glob.glob(os.path.join(alert_data.LHB_DIR, 'lhb_*.json')), reverse=True)[:12]
     except Exception:
@@ -1012,10 +1012,11 @@ def _funds_lhb(code):
             })
             break
     if records:
-        res.update(available=True, count=len(records), records=records,
+        res.update(available=True, count=len(records), records=records, latest_date=latest_date,
                    note='近 %d 次龙虎榜记录（最近 %s）' % (len(records), records[0].get('date')))
     elif latest_date:
-        res.update(available=True, note='本地已抓取龙虎榜（最近 %s），该股近 %d 个交易日未上榜' % (latest_date, len(files)))
+        res.update(available=True, latest_date=latest_date,
+                   note='本地已抓取龙虎榜（最近 %s），该股近 %d 个交易日未上榜' % (latest_date, len(files)))
     else:
         res['note'] = '本地暂无龙虎榜数据（需在预警中心抓取或执行每日更新）'
     return res
@@ -1134,7 +1135,8 @@ def _funds_margin(code, asof=None):
             df = None
     if df is None or getattr(df, 'empty', True):
         try:
-            has_snap = bool((margin._snapshot_meta() or {}).get('latest'))
+            snap_meta = margin._snapshot_meta() or {}
+            has_snap = bool(snap_meta.get('date') or snap_meta.get('latest_key'))
         except Exception:
             has_snap = False
         res['note'] = ('该股不在两融标的范围（本地 Tushare 每日快照无记录）' if has_snap
@@ -2221,7 +2223,6 @@ def _compact_for_ai(data):
 
     lhb = funds.get('lhb') or {}
     recs = lhb.get('records') or []
-    lhb_s = None
     if recs:
         r0 = recs[0]
         lhb_s = {
@@ -2231,41 +2232,66 @@ def _compact_for_ai(data):
                        for f in (r0.get('famous_seats') or [])][:4],
             '上榜原因': str(r0.get('reason') or '')[:40],
         }
+    elif lhb.get('available'):
+        lhb_s = {'状态': '该股近期未上榜（龙虎榜数据已抓取至 %s）' % (lhb.get('latest_date') or '')}
+    else:
+        lhb_s = {'状态': '未抓取'}
     margin_d = funds.get('margin') or {}
+    if margin_d.get('available'):
+        margin_s = {'日期': margin_d.get('date'),
+                    '5日净买亿': _r((_num(margin_d.get('netbuy5'), 0) or 0) / 1e8, 3),
+                    '融资余额亿': _r((_num(margin_d.get('rzye'), 0) or 0) / 1e8, 2)}
+    elif '不在两融标的' in str(margin_d.get('note') or ''):
+        margin_s = {'状态': '该股不在两融标的范围'}
+    else:
+        margin_s = {'状态': '未抓取'}
     spirit_d = funds.get('spirit') or {}
     prof = funds.get('profile') or {}
-    anns = ((funds.get('announcements') or {}).get('items') or [])[:3]
-    ratings = ((funds.get('ratings') or {}).get('items') or [])[:3]
-    unlock_items = ((funds.get('unlock') or {}).get('items') or [])[:3]
-    repo_items = ((funds.get('repurchase') or {}).get('items') or [])[:3]
-    ht_items = ((funds.get('holdertrade') or {}).get('items') or [])[:3]
-    pledge_item = (funds.get('pledge') or {}).get('item') or {}
+    ann_src = funds.get('announcements') or {}
+    rtg_src = funds.get('ratings') or {}
+    sv_src = funds.get('survey') or {}
+    al_src = funds.get('alerts') or {}
+    anns = (ann_src.get('items') or [])[:3]
+    ratings = (rtg_src.get('items') or [])[:3]
+    unlock_src = funds.get('unlock') or {}
+    repo_src = funds.get('repurchase') or {}
+    ht_src = funds.get('holdertrade') or {}
+    pledge_src = funds.get('pledge') or {}
+    unlock_items = (unlock_src.get('items') or [])[:3]
+    repo_items = (repo_src.get('items') or [])[:3]
+    ht_items = (ht_src.get('items') or [])[:3]
+    pledge_item = pledge_src.get('item') or {}
+
+    def _none_state(src, label):
+        return {'状态': label} if (src or {}).get('available') else {'状态': '未抓取'}
+
+    survey_n = len(sv_src.get('items') or [])
+    alerts_n = len(al_src.get('items') or [])
     ctx['资金消息'] = {
         '龙虎榜': lhb_s,
-        '两融': ({'日期': margin_d.get('date'),
-                  '5日净买亿': _r((_num(margin_d.get('netbuy5'), 0) or 0) / 1e8, 3),
-                  '融资余额亿': _r((_num(margin_d.get('rzye'), 0) or 0) / 1e8, 2)}
-                 if margin_d.get('available') else None),
-        '公告': [{'日期': a.get('date'), '标题': str(a.get('title') or '')[:40],
-                  '事件': [e.get('name') for e in (a.get('events') or [])]} for a in anns],
-        '研报': [{'日期': r.get('publish_date'), '机构': r.get('org'), '评级': r.get('rating')}
-                 for r in ratings],
-        '调研次数': len((funds.get('survey') or {}).get('items') or []),
-        '预警命中': len((funds.get('alerts') or {}).get('items') or []),
-        '解禁': [{'日期': x.get('float_date'), '股数万': x.get('float_share_wan'), '占总股本%': x.get('float_ratio')}
-                 for x in unlock_items] or None,
-        '回购': [{'公告日': x.get('ann_date'), '进度': x.get('proc'), '金额万': x.get('amount_wan')}
-                 for x in repo_items] or None,
-        '增减持': [{'公告日': x.get('ann_date'), '方向': ('增持' if x.get('in_de') == 'IN' else '减持'),
+        '两融': margin_s,
+        '公告': ([{'日期': a.get('date'), '标题': str(a.get('title') or '')[:40],
+                  '事件': [e.get('name') for e in (a.get('events') or [])]} for a in anns]
+                 if anns else _none_state(ann_src, '已抓取，该股近期无公告')),
+        '研报': ([{'日期': r.get('publish_date'), '机构': r.get('org'), '评级': r.get('rating')}
+                 for r in ratings] if ratings else _none_state(rtg_src, '已抓取，该股近期无研报')),
+        '调研次数': survey_n if survey_n else _none_state(sv_src, '已抓取，该股近期无调研'),
+        '预警命中': alerts_n if alerts_n else _none_state(al_src, '已抓取，该股近期无命中'),
+        '解禁': ([{'日期': x.get('float_date'), '股数万': x.get('float_share_wan'), '占总股本%': x.get('float_ratio')}
+                 for x in unlock_items] if unlock_items else _none_state(unlock_src, '已抓取，该股未来90天无解禁')),
+        '回购': ([{'公告日': x.get('ann_date'), '进度': x.get('proc'), '金额万': x.get('amount_wan')}
+                 for x in repo_items] if repo_items else _none_state(repo_src, '已抓取，该股近期无回购')),
+        '增减持': ([{'公告日': x.get('ann_date'), '方向': ('增持' if x.get('in_de') == 'IN' else '减持'),
                     '股东': str(x.get('holder_name') or '')[:16], '比例%': x.get('change_ratio')}
-                   for x in ht_items] or None,
+                   for x in ht_items] if ht_items else _none_state(ht_src, '已抓取，该股近期无增减持')),
         '质押': ({'截止日': pledge_item.get('end_date'), '质押比例%': pledge_item.get('pledge_ratio')}
-                 if pledge_item else None),
+                 if pledge_item else _none_state(pledge_src, '已抓取，该股无质押记录')),
         '盘中异动': ({'日期': spirit_d.get('date'), '次数': spirit_d.get('count'),
-                      '类型统计': spirit_d.get('counts')} if spirit_d.get('available') else None),
+                      '类型统计': spirit_d.get('counts')} if spirit_d.get('available') else
+                     {'状态': '无该股当日1分钟数据（短线精灵不可用）'}),
         'TPO': ({'POC': prof.get('poc'), 'VAH': prof.get('vah'), 'VAL': prof.get('val'),
                  'IB高': prof.get('ib_high'), 'IB低': prof.get('ib_low')}
-                if prof.get('available') else None),
+                if prof.get('available') else {'状态': '无该股当日1分钟数据（TPO不可用）'}),
     }
     ctx['规则结论'] = {
         '评级': advice.get('verdict'), '总分': advice.get('score'),
@@ -2283,7 +2309,10 @@ def _compact_for_ai(data):
 
 SYSTEM_PROMPT = (
     '你是一名严谨的 A 股超短线复盘助手，服务对象是有经验的短线/打板交易者。'
-    '只依据用户提供的本地结构化数据分析，不得编造数据中不存在的事实；数据缺失要明确说明缺失。'
+    '只依据用户提供的本地结构化数据分析，不得编造数据中不存在的事实。'
+    '资金与消息字段的取值约定：标注“未抓取”才表示该数据源本地缺失，应表述为“该项数据未抓取/不可用”；'
+    '标注“已抓取，…无记录/未上榜/无命中”表示数据源正常、只是该股没有对应事件，必须表述为“该股近期未上榜/无相关记录”，不得说成数据缺失；'
+    '标注“该股不在两融标的范围”表示该股不是两融标的，同样不是数据缺失。'
     '分析视角以超短线/打板为主（市场情绪周期、涨停/连板/炸板、板块地位与热度、量价承接、资金与消息）。'
     '同时提示 A 股 T+1、涨跌停、炸板与流动性风险。结论分点清晰、简洁可执行，避免空话。'
     '必须全程使用简体中文作答；不要输出任何思考过程/推理过程（如 <think>…</think> 标签、英文推理、草稿笔记）。'
@@ -2292,7 +2321,8 @@ SYSTEM_PROMPT = (
 
 MODE_INSTRUCTIONS = {
     'summary': ('请给出综合点评：①当前市场情绪周期与环境对该股的影响；②该股短线逻辑与身位'
-                '（涨停/连板/炸板/板块地位）；③量价与技术面多空要点；④资金与消息面的加分/减分项；'
+                '（涨停/连板/炸板/板块地位）；③量价与技术面多空要点；④资金与消息面的加分/减分项'
+                '（严格区分“数据未抓取”与“已抓取但该股未上榜/无记录”）；'
                 '⑤与规则结论是否一致，若不一致说明原因。300~500 字。'),
     'plan': ('请给出次日操作计划：①关键价格位（参考买点、止损/失效价、压力位、涨停价与次日涨停价）；'
              '②高开/平开/低开三种情景分别如何应对；③仓位与风控建议（含 T+1 无法当日纠错）；'
