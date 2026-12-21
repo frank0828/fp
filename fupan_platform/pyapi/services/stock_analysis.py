@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime, timedelta
 
 import pandas as pd
 
@@ -503,7 +504,12 @@ def _score_capital(funds, reasons, risks):
     alerts = (funds.get('alerts') or {}).get('items') or []
     spirit_d = funds.get('spirit') or {}
     tpo = funds.get('profile') or {}
+    unlock_items = (funds.get('unlock') or {}).get('items') or []
+    repo_items = (funds.get('repurchase') or {}).get('items') or []
+    ht_items = (funds.get('holdertrade') or {}).get('items') or []
+    pledge_item = (funds.get('pledge') or {}).get('item') or {}
     has_any = bool(records or margin_d.get('available') or anns or ratings or surveys or alerts
+                   or unlock_items or repo_items or ht_items or pledge_item
                    or (spirit_d.get('available') and spirit_d.get('count')) or tpo.get('available'))
     if not has_any:
         return None
@@ -548,6 +554,46 @@ def _score_capital(funds, reasons, risks):
             elif n5 < 0:
                 score -= min(8.0, 2.0 + abs(n5) / 5e7 * 3.0)
                 risks.append('近5日融资净卖出 %.2f 亿元' % (abs(n5) / 1e8))
+    today = datetime.now().date()
+    for u in unlock_items:
+        try:
+            fd = datetime.strptime(str(u.get('float_date') or '')[:10], '%Y-%m-%d').date()
+        except ValueError:
+            continue
+        days_left = (fd - today).days
+        ratio_u = _num(u.get('float_ratio'), 0.0) or 0.0
+        if 0 <= days_left <= 30 and ratio_u >= 3:
+            score -= min(8.0, 2.0 + ratio_u * 0.3)
+            risks.append('%d 天后解禁 %.2f%%（%s）' % (days_left, ratio_u, u.get('float_date')))
+            break
+    if repo_items:
+        r0 = repo_items[0]
+        proc = str(r0.get('proc') or '')
+        amt = _num(r0.get('amount_wan'), 0.0) or 0.0
+        if amt > 0:
+            if any(k in proc for k in ('完成', '实施', '股东大会')):
+                score += min(6.0, 2.0 + amt / 50000)
+                reasons.append('近期回购%s %.0f 万元' % (proc, amt))
+            elif '预案' in proc:
+                score += min(4.0, 1.0 + amt / 50000)
+                reasons.append('披露回购预案 %.0f 万元' % amt)
+    recent_ht = [x for x in ht_items
+                 if str(x.get('ann_date') or '') >= (today - timedelta(days=30)).isoformat()]
+    if recent_ht:
+        h0 = recent_ht[0]
+        ratio_h = abs(_num(h0.get('change_ratio'), 0.0) or 0.0)
+        hname = str(h0.get('holder_name') or '')[:20]
+        if h0.get('in_de') == 'DE' and ratio_h >= 0.5:
+            score -= min(8.0, 2.0 + ratio_h * 0.5)
+            risks.append('股东减持 %.2f%%（%s）' % (ratio_h, hname))
+        elif h0.get('in_de') == 'IN' and ratio_h >= 0.5:
+            score += min(5.0, 1.5 + ratio_h * 0.4)
+            reasons.append('股东增持 %.2f%%（%s）' % (ratio_h, hname))
+    if pledge_item:
+        pr = _num(pledge_item.get('pledge_ratio'), 0.0) or 0.0
+        if pr >= 50:
+            score -= min(6.0, 2.0 + (pr - 50) / 10.0)
+            risks.append('股东质押比例 %.2f%%（%s）' % (pr, pledge_item.get('end_date')))
     pos_ev, neg_ev, ev_names = 0, 0, []
     for a in anns:
         title = str(a.get('title') or '')
@@ -934,10 +980,13 @@ def _funds_lhb(code):
     except Exception:
         files = []
     records = []
+    latest_date = ''
     for path in files:
         d = _read_json_file(path)
         if not isinstance(d, dict):
             continue
+        if not latest_date:
+            latest_date = str(d.get('date') or '')
         for s in d.get('stocks') or []:
             if str(s.get('code') or '').zfill(6) != code:
                 continue
@@ -965,8 +1014,10 @@ def _funds_lhb(code):
     if records:
         res.update(available=True, count=len(records), records=records,
                    note='近 %d 次龙虎榜记录（最近 %s）' % (len(records), records[0].get('date')))
+    elif latest_date:
+        res.update(available=True, note='本地已抓取龙虎榜（最近 %s），该股近 %d 个交易日未上榜' % (latest_date, len(files)))
     else:
-        res['note'] = '本地暂无该股近期龙虎榜记录（未上榜或尚未抓取龙虎榜）'
+        res['note'] = '本地暂无龙虎榜数据（需在预警中心抓取或执行每日更新）'
     return res
 
 
@@ -1056,7 +1107,7 @@ def _funds_alerts(code):
 
 def _funds_margin(code, asof=None):
     res = {'available': False, 'eligible': None, 'netbuy5': None, 'netbuy10': None,
-           'rzye': None, 'date': None, 'days': 0, 'note': ''}
+           'rzye': None, 'date': None, 'days': 0, 'source': '', 'note': ''}
     try:
         meta = margin._load_meta()
         if isinstance(meta, dict):
@@ -1066,12 +1117,28 @@ def _funds_margin(code, asof=None):
     except Exception:
         pass
     df = None
+    source = ''
     try:
-        df = margin._load_cache(code)
+        df = margin._load_snapshot(code)
+        if df is not None and not df.empty:
+            source = 'Tushare 两融每日快照'
+            res['eligible'] = True
     except Exception:
         df = None
     if df is None or getattr(df, 'empty', True):
-        res['note'] = '本地暂无该股两融缓存（不自动联网抓取）'
+        try:
+            df = margin._load_cache(code)
+            if df is not None and not df.empty:
+                source = '东财两融按需缓存'
+        except Exception:
+            df = None
+    if df is None or getattr(df, 'empty', True):
+        try:
+            has_snap = bool((margin._snapshot_meta() or {}).get('latest'))
+        except Exception:
+            has_snap = False
+        res['note'] = ('该股不在两融标的范围（本地 Tushare 每日快照无记录）' if has_snap
+                       else '本地暂无该股两融数据（Tushare 每日快照未抓取，东财缓存也未抓取）')
         return res
     d = df.copy()
     if 'date' in d.columns:
@@ -1080,7 +1147,7 @@ def _funds_margin(code, asof=None):
             d = d[d['date'] <= asof]
         d = d.sort_values('date')
     if d.empty:
-        res['note'] = '两融缓存中无截止日之前的数据'
+        res['note'] = '两融数据中无截止日之前的数据'
         return res
 
     def _col(name):
@@ -1097,7 +1164,106 @@ def _funds_margin(code, asof=None):
         netbuy5=round(sum(net[-5:]), 2) if net else None,
         netbuy10=round(sum(net[-10:]), 2) if net else None,
         rzye=bal[-1] if bal else None,
+        source=source,
     )
+    return res
+
+
+def _funds_refdata(code):
+    """Tushare 参考数据（解禁 / 回购 / 增减持 / 质押）：按个股过滤，供资金消息卡与打分使用。"""
+    res = {
+        'unlock': {'available': False, 'count': 0, 'items': [], 'note': '本地暂无解禁数据（需执行参考数据抓取）'},
+        'repurchase': {'available': False, 'count': 0, 'items': [], 'note': '本地暂无回购数据（需执行参考数据抓取）'},
+        'holdertrade': {'available': False, 'count': 0, 'items': [], 'note': '本地暂无增减持数据（需执行参考数据抓取）'},
+        'pledge': {'available': False, 'count': 0, 'item': None, 'note': '本地暂无质押数据（需执行参考数据抓取）'},
+    }
+    today = datetime.now().strftime('%Y-%m-%d')
+    end = (datetime.now() + timedelta(days=90)).strftime('%Y-%m-%d')
+
+    try:
+        data = alert_data.latest('share_float')
+    except Exception:
+        data = None
+    if data:
+        items = []
+        for it in data.get('items') or []:
+            if str(it.get('code') or '').zfill(6) != code:
+                continue
+            fd = str(it.get('float_date') or '')[:10]
+            if fd and (fd < today or fd > end):
+                continue
+            items.append({
+                'float_date': fd,
+                'float_share_wan': _num(it.get('float_share_wan'), 0.0),
+                'float_ratio': _num(it.get('float_ratio'), 0.0),
+                'holders': it.get('holders') or '',
+                'share_types': it.get('share_types') or '',
+            })
+        items.sort(key=lambda x: x.get('float_date') or '')
+        res['unlock'] = {'available': True, 'count': len(items), 'items': items[:10], 'note': ''}
+
+    try:
+        data = alert_data.latest('repurchase')
+    except Exception:
+        data = None
+    if data:
+        items = []
+        for it in data.get('items') or []:
+            if str(it.get('code') or '').zfill(6) != code:
+                continue
+            items.append({
+                'ann_date': it.get('ann_date') or '',
+                'end_date': it.get('end_date') or '',
+                'proc': it.get('proc') or '',
+                'exp_date': it.get('exp_date') or '',
+                'vol': _num(it.get('vol'), 0.0),
+                'amount_wan': _num(it.get('amount_wan'), 0.0),
+                'high_limit': _num(it.get('high_limit')),
+                'low_limit': _num(it.get('low_limit')),
+            })
+        items.sort(key=lambda x: x.get('ann_date') or '', reverse=True)
+        res['repurchase'] = {'available': True, 'count': len(items), 'items': items[:10], 'note': ''}
+
+    try:
+        data = alert_data.latest('holdertrade')
+    except Exception:
+        data = None
+    if data:
+        items = []
+        for it in data.get('items') or []:
+            if str(it.get('code') or '').zfill(6) != code:
+                continue
+            items.append({
+                'ann_date': it.get('ann_date') or '',
+                'holder_name': it.get('holder_name') or '',
+                'holder_type': it.get('holder_type') or '',
+                'in_de': it.get('in_de') or '',
+                'change_vol': _num(it.get('change_vol'), 0.0),
+                'change_ratio': _num(it.get('change_ratio'), 0.0),
+                'after_ratio': _num(it.get('after_ratio')),
+                'avg_price': _num(it.get('avg_price')),
+            })
+        items.sort(key=lambda x: x.get('ann_date') or '', reverse=True)
+        res['holdertrade'] = {'available': True, 'count': len(items), 'items': items[:10], 'note': ''}
+
+    try:
+        data = alert_data.latest('pledge_stat')
+    except Exception:
+        data = None
+    if data:
+        item = None
+        for it in data.get('items') or []:
+            if str(it.get('code') or '').zfill(6) != code:
+                continue
+            item = {
+                'end_date': it.get('end_date') or '',
+                'pledge_count': _num(it.get('pledge_count'), 0.0),
+                'pledge_ratio': _num(it.get('pledge_ratio'), 0.0),
+                'unrest_pledge': _num(it.get('unrest_pledge'), 0.0),
+                'total_share': _num(it.get('total_share'), 0.0),
+            }
+            break
+        res['pledge'] = {'available': True, 'count': 1 if item else 0, 'item': item, 'note': ''}
     return res
 
 
@@ -1196,7 +1362,7 @@ def _funds_profile(code, analysis_date):
 
 
 def _funds_news(code, name, analysis_date):
-    return {
+    out = {
         'lhb': _funds_lhb(code),
         'ratings': _funds_alert_source('ratings', code, 8),
         'announcements': _funds_alert_source('announcements', code, 8),
@@ -1206,6 +1372,8 @@ def _funds_news(code, name, analysis_date):
         'spirit': _funds_spirit(code, name, analysis_date),
         'profile': _funds_profile(code, analysis_date),
     }
+    out.update(_funds_refdata(code))
+    return out
 
 
 # ---------- 板块归属 / 板块热度 ----------
@@ -1900,7 +2068,8 @@ def _analyze(code, date=None):
                           'blocks': sector_info.get('blocks_total')}
     sources['bkhot'] = {'ok': bool(sector_info.get('bkhot_date')),
                         'date': _norm_date(sector_info.get('bkhot_date')) or sector_info.get('bkhot_date')}
-    for k in ('lhb', 'ratings', 'announcements', 'survey', 'alerts', 'margin', 'spirit', 'profile'):
+    for k in ('lhb', 'ratings', 'announcements', 'survey', 'alerts', 'margin', 'spirit', 'profile',
+              'unlock', 'repurchase', 'holdertrade', 'pledge'):
         d = funds_news.get(k) or {}
         sources[k] = {'ok': bool(d.get('available')), 'note': d.get('note') or ''}
     sources['panel_formulas'] = {'ok': autosel_formulas is not None,
@@ -2067,6 +2236,10 @@ def _compact_for_ai(data):
     prof = funds.get('profile') or {}
     anns = ((funds.get('announcements') or {}).get('items') or [])[:3]
     ratings = ((funds.get('ratings') or {}).get('items') or [])[:3]
+    unlock_items = ((funds.get('unlock') or {}).get('items') or [])[:3]
+    repo_items = ((funds.get('repurchase') or {}).get('items') or [])[:3]
+    ht_items = ((funds.get('holdertrade') or {}).get('items') or [])[:3]
+    pledge_item = (funds.get('pledge') or {}).get('item') or {}
     ctx['资金消息'] = {
         '龙虎榜': lhb_s,
         '两融': ({'日期': margin_d.get('date'),
@@ -2079,6 +2252,15 @@ def _compact_for_ai(data):
                  for r in ratings],
         '调研次数': len((funds.get('survey') or {}).get('items') or []),
         '预警命中': len((funds.get('alerts') or {}).get('items') or []),
+        '解禁': [{'日期': x.get('float_date'), '股数万': x.get('float_share_wan'), '占总股本%': x.get('float_ratio')}
+                 for x in unlock_items] or None,
+        '回购': [{'公告日': x.get('ann_date'), '进度': x.get('proc'), '金额万': x.get('amount_wan')}
+                 for x in repo_items] or None,
+        '增减持': [{'公告日': x.get('ann_date'), '方向': ('增持' if x.get('in_de') == 'IN' else '减持'),
+                    '股东': str(x.get('holder_name') or '')[:16], '比例%': x.get('change_ratio')}
+                   for x in ht_items] or None,
+        '质押': ({'截止日': pledge_item.get('end_date'), '质押比例%': pledge_item.get('pledge_ratio')}
+                 if pledge_item else None),
         '盘中异动': ({'日期': spirit_d.get('date'), '次数': spirit_d.get('count'),
                       '类型统计': spirit_d.get('counts')} if spirit_d.get('available') else None),
         'TPO': ({'POC': prof.get('poc'), 'VAH': prof.get('vah'), 'VAL': prof.get('val'),

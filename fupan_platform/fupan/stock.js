@@ -21,7 +21,8 @@
   var SRC_CN = {
     daily: '日线', rt: '实时日线', indicators: '指标文件', panel: '面板截面', autosel: '自动选股',
     sectors: '板块截面', bkhot: '板块资金', lhb: '龙虎榜', ratings: '研报评级', announcements: '公告',
-    survey: '机构调研', alerts: '预警中心', margin: '两融', spirit: '短线精灵', profile: 'TPO',
+    survey: '机构调研', alerts: '预警中心', margin: '两融', unlock: '解禁', repurchase: '回购',
+    holdertrade: '增减持', pledge: '质押', spirit: '短线精灵', profile: 'TPO',
     panel_formulas: '策略公式'
   };
   var DIM_CN = { trend: '趋势', volume: '量能', position: '位置', sector: '板块', crowd: '拥挤' };
@@ -509,6 +510,8 @@
           (r0.top_buy || []).map(function (x) { return esc(x.name || x); }).join('、') + '</div>';
         c += '<div class="st-mini">卖方席位：' + (r0.top_sell || []).map(function (x) { return esc(x.name || x); }).join('、') + '</div>';
       }
+    } else if (lhb.available && lhb.note) {
+      c = '<div class="st-mini dim">' + esc(lhb.note) + '</div>';
     }
     row += '<div style="flex:1;min-width:300px">' + subBlock('龙虎榜（近 ' + num(lhb.count, 0) + ' 条）', lhb.available, lhb.note, c) + '</div>';
 
@@ -576,6 +579,72 @@
       cs += '</ul>';
     }
     h += '<div style="flex:1;min-width:300px">' + subBlock('机构调研（' + num(sv.count, 0) + ' 条）', sv.available, sv.note, cs) + '</div>';
+    h += '</div>';
+
+    h += '<div class="row">';
+    // 解禁
+    var uk = fn.unlock || {};
+    var cuk = '';
+    if ((uk.items || []).length) {
+      cuk += '<ul class="st-ul">';
+      uk.items.slice(0, 8).forEach(function (x) {
+        cuk += '<li>' + esc(x.float_date || '') + ' · 解禁 <b>' + num(x.float_share_wan, 0) + '</b> 万股（占总股本 ' +
+          num(x.float_ratio, 2) + '%）' +
+          (x.holders ? ' <span class="st-mini dim">' + esc(String(x.holders).slice(0, 36)) + '</span>' : '') + '</li>';
+      });
+      cuk += '</ul>';
+    } else if (uk.available) {
+      cuk = '<div class="st-mini dim">未来 90 天内无该股解禁记录</div>';
+    }
+    h += '<div style="flex:1;min-width:300px">' + subBlock('解禁（' + num(uk.count, 0) + ' 条）', uk.available, uk.note, cuk) + '</div>';
+
+    // 回购
+    var rp = fn.repurchase || {};
+    var crp = '';
+    if ((rp.items || []).length) {
+      crp += '<ul class="st-ul">';
+      rp.items.slice(0, 8).forEach(function (x) {
+        crp += '<li>' + esc(x.ann_date || '') + ' · ' + esc(x.proc || '') + ' · 金额 <b>' + num(x.amount_wan, 0) + '</b> 万元' +
+          (x.vol ? ' · ' + num(x.vol / 1e4, 1) + ' 万股' : '') + '</li>';
+      });
+      crp += '</ul>';
+    } else if (rp.available) {
+      crp = '<div class="st-mini dim">近期无该股回购记录</div>';
+    }
+    h += '<div style="flex:1;min-width:300px">' + subBlock('回购（' + num(rp.count, 0) + ' 条）', rp.available, rp.note, crp) + '</div>';
+
+    // 增减持
+    var ht = fn.holdertrade || {};
+    var cht = '';
+    if ((ht.items || []).length) {
+      cht += '<ul class="st-ul">';
+      ht.items.slice(0, 8).forEach(function (x) {
+        var isIn = x.in_de === 'IN';
+        cht += '<li>' + esc(x.ann_date || '') + ' · <span class="' + (isIn ? 'up' : 'down') + '">' +
+          (isIn ? '增持' : '减持') + ' ' + num(Math.abs(Number(x.change_ratio) || 0), 2) + '%</span> · ' +
+          esc(x.holder_name || '') + '</li>';
+      });
+      cht += '</ul>';
+    } else if (ht.available) {
+      cht = '<div class="st-mini dim">近期无该股股东增减持记录</div>';
+    }
+    h += '<div style="flex:1;min-width:300px">' + subBlock('股东增减持（' + num(ht.count, 0) + ' 条）', ht.available, ht.note, cht) + '</div>';
+
+    // 质押
+    var pg = fn.pledge || {};
+    var cpg = '';
+    if (pg.item) {
+      cpg = kv2([
+        ['质押比例', num(pg.item.pledge_ratio, 2) + '%'],
+        ['质押笔数', num(pg.item.pledge_count, 0)],
+        ['无限售质押(万股)', num(pg.item.unrest_pledge, 0)],
+        ['总股本(万股)', num(pg.item.total_share, 0)],
+        ['截止日', pg.item.end_date || '—']
+      ]);
+    } else if (pg.available) {
+      cpg = '<div class="st-mini dim">近期无该股质押记录</div>';
+    }
+    h += '<div style="flex:1;min-width:260px">' + subBlock('质押（' + (pg.item ? '有记录' : '0 条') + '）', pg.available, pg.note, cpg) + '</div>';
     h += '</div>';
 
     h += '<div class="row">';
